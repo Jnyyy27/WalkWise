@@ -31,6 +31,13 @@ STALE_AFTER_S = 2.0              # forget a track not seen for this many seconds
 CALIBRATION_FILE = str(Path(__file__).resolve().parent / "calibration.json")
 GRID_STEP_M = 0.5        # spacing of the floor grid drawn over the video
 
+# --- Display -------------------------------------------------------------------------
+# Initial size of the preview window (width, height). The frame is scaled to fit,
+# keeping its aspect ratio (black bars fill the rest), and follows the window if you
+# resize or maximise it. Only the displayed copy is scaled: detection, tracking, speeds
+# and recordings all use the original camera frame. Override with --display WxH.
+DISPLAY_SIZE = (1280, 720)
+
 # --- Speed estimation -------------------------------------------------------
 SPEED_WINDOW_S = 1.0     # estimate speed over the most recent N seconds of movement
 MIN_SPEED_SPAN_S = 0.3   # need at least this much history before reporting a speed

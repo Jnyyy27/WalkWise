@@ -12,6 +12,7 @@ Usage:
     python run_tracking.py --source walk.mp4    # test on a recorded video
     python run_tracking.py --save out.mp4       # also record the annotated output
     python run_tracking.py --no-show            # headless (e.g. Pi over SSH)
+    python run_tracking.py --display 1600x900   # bigger preview window (display only)
     python run_tracking.py --no-calib           # ignore calibration, use pixels/s
     python run_tracking.py --mqtt-host 192.168.43.50   # MQTT broker for the signal device
     python run_tracking.py --no-mqtt            # run without the signal hardware
@@ -37,6 +38,7 @@ import config
 from calibration import Calibration
 from camera import VideoSource
 from crossing_timing import DONT_WALK, CrossingController, pedestrians_from_tracks
+from display import PreviewWindow, parse_size
 from overlay import (draw_floor, draw_hud, draw_tracks, draw_trails, draw_zones,
                      side_panel)
 from pedestrian_tracker import PedestrianTracker
@@ -52,6 +54,9 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--conf", type=float, default=config.CONF_THRESHOLD)
     p.add_argument("--save", default=None, help="write annotated video to this path")
     p.add_argument("--no-show", action="store_true", help="do not open a display window")
+    p.add_argument("--display", type=parse_size, default=config.DISPLAY_SIZE,
+                   metavar="WxH", help="initial preview window size, e.g. 1280x720 "
+                   "(display only; detection uses the original frame)")
     p.add_argument("--calib", default=config.CALIBRATION_FILE,
                    help="floor calibration file from calibrate.py")
     p.add_argument("--no-calib", action="store_true", help="ignore calibration (pixels/s)")
@@ -149,6 +154,9 @@ def main() -> None:
 
     link = open_link(args) if controller else None
 
+    # Resizable preview: frames are scaled to fit (aspect ratio kept) for display only.
+    preview = None if args.no_show else PreviewWindow("WalkWise - Pedestrian Tracking",
+                                                      args.display)
     writer = None  # created on the first frame to save (see below)
     fps = 0.0
     frames = 0
@@ -223,8 +231,8 @@ def main() -> None:
                 writer = writer or open_writer(args.save, frame, src, fps, frames)
                 if writer:
                     writer.write(frame)
-            if not args.no_show:
-                cv2.imshow("WalkWise - Pedestrian Tracking", frame)
+            if preview:
+                preview.show(frame)
                 key = cv2.waitKey(1) & 0xFF
                 if key == ord("q"):
                     break

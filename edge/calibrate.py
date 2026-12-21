@@ -47,6 +47,7 @@ import cv2
 
 import config
 from camera import VideoSource
+from display import PreviewWindow, parse_size
 from calibration import (CORNER_LABELS, Calibration, make_zone, points_look_valid,
                          rect_world_points)
 from overlay import WAITING_ZONE_COLOUR, WALKING_ZONE_COLOUR, draw_floor, draw_zones
@@ -101,6 +102,8 @@ def parse_args() -> argparse.Namespace:
                    help="webcam index (0, 1, ...), phone IP / stream URL, or video file")
     p.add_argument("--image", default=None, help="calibrate from a still image instead")
     p.add_argument("--out", default=config.CALIBRATION_FILE, help="where to save the JSON")
+    p.add_argument("--display", type=parse_size, default=config.DISPLAY_SIZE,
+                   metavar="WxH", help="initial preview window size, e.g. 1280x720")
     args = p.parse_args()
     if args.width <= 0 or args.length <= 0:
         p.error("--width and --length must be positive")
@@ -124,8 +127,10 @@ def main() -> None:
             raise SystemExit(str(e))
 
     st = ClickState()
-    cv2.namedWindow(WINDOW, cv2.WINDOW_AUTOSIZE)  # autosize keeps click coords = pixels
-    cv2.setMouseCallback(WINDOW, on_mouse, st)
+    # Scaled-to-fit preview; the mouse callback receives original frame pixels, so the
+    # saved calibration is independent of the window size.
+    preview = PreviewWindow(WINDOW, args.display)
+    preview.set_mouse_callback(on_mouse, st)
 
     frame = None
     saved = False
@@ -220,7 +225,7 @@ def main() -> None:
                        "space: freeze  u: undo  r: reset  s: save  q: quit", (10, h - 12),
                  WHITE, 0.42)
 
-            cv2.imshow(WINDOW, view)
+            preview.show(view)
             key = cv2.waitKey(15) & 0xFF
             if key in (ord("q"), 27):
                 break
