@@ -57,10 +57,12 @@ class LiveState:
             return {
                 "crossing_id": crossing_id,
                 "signal": c.signal,
+                "signal_at": c.signal_at,
                 "signal_age_s": signal_age,
                 "controller_online": (signal_age is not None and not said_goodbye
                                       and signal_age <= CONTROLLER_TIMEOUT_S),
                 "device": c.device,
+                "device_at": c.device_at,
                 "device_age_s": device_age,
                 "device_online": (device_age is not None and c.device["online"]
                                   and device_age <= DEVICE_TIMEOUT_S),

@@ -24,6 +24,8 @@ class Settings:
     mqtt_topic: str = "walkwise/crossing1/#"
     db_path: Path = CLOUD_DIR / "data" / "walkwise.db"
     retention_days: int = 30
+    http_host: str = "127.0.0.1"   # only this machine; see README before changing it
+    http_port: int = 8000
     log_level: str = "INFO"
 
 
@@ -75,5 +77,7 @@ def load_settings(env: Optional[Mapping[str, str]] = None,
         # joining with an absolute path simply gives that absolute path
         db_path=CLOUD_DIR / text("CLOUD_DB_PATH", str(default.db_path)),
         retention_days=positive_int("CLOUD_RETENTION_DAYS", default.retention_days),
+        http_host=text("CLOUD_HTTP_HOST", default.http_host),
+        http_port=positive_int("CLOUD_HTTP_PORT", default.http_port),
         log_level=log_level,
     )

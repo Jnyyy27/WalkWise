@@ -1,0 +1,63 @@
+import { useLive } from './data.js'
+import { clock, dayTime } from './format.js'
+import History from './History.jsx'
+import Live from './Live.jsx'
+
+const ALERTS = {
+  controller_offline: ['Laptop is offline', 'No new crossing decisions are being made.'],
+  device_offline: ['Signal board is offline', 'The LEDs and countdown cannot be confirmed.'],
+  camera_fallback: ['Camera is offline', 'Running on fixed timing until it returns.'],
+}
+
+function Alert({ level, title, text }) {
+  return (
+    <div className={`alert ${level}`}>
+      <span className="icon" aria-hidden="true">{level === 'critical' ? '✕' : '!'}</span>
+      <strong>{title}</strong> <span>{text}</span>
+    </div>
+  )
+}
+
+function Online({ name, online }) {
+  return (
+    <span className={`online ${online ? 'yes' : 'no'}`}>
+      <i aria-hidden="true">{online ? '✓' : '✕'}</i>{name} {online ? 'online' : 'offline'}
+    </span>
+  )
+}
+
+export default function App() {
+  const { live, lost } = useLive()
+  return (
+    <main>
+      <header>
+        <div>
+          <h1>WalkWise</h1>
+          <p>Smart pedestrian crossing · Crossing 1</p>
+        </div>
+        {live && !lost && (
+          <div className="status">
+            <Online name="Laptop" online={live.controller_online} />
+            <Online name="Signal board" online={live.device_online} />
+            <time>{clock(live.now)}</time>
+          </div>
+        )}
+      </header>
+
+      <div role="status">
+        {lost && (
+          <Alert level="critical" title="Dashboard is disconnected"
+            text="Live values are hidden. Trying to reconnect…" />
+        )}
+        {!lost && live?.alerts.map(({ kind, level, since }) => (
+          <Alert key={kind} level={level} title={ALERTS[kind][0]}
+            text={`${ALERTS[kind][1]}${since ? ` Last seen ${dayTime(since)}.`
+              : kind === 'device_offline' ? ' It has not connected yet.' : ''}`} />
+        ))}
+      </div>
+
+      {live && !lost && <Live live={live} />}
+      <History lastEventId={live?.last_event_id} />
+    </main>
+  )
+}

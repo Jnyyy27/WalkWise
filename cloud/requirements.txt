@@ -1,2 +1,4 @@
 # WalkWise cloud application (GCP VM). The laptop AI has its own ../requirements.txt.
 paho-mqtt>=2.0,<3      # MQTT client (same library as edge/)
+fastapi>=0.115,<1      # web API
+uvicorn>=0.30,<1       # web server that runs FastAPI

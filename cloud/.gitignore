@@ -10,6 +10,9 @@ backups/
 *.db-*
 *.sqlite*
 
+# Dashboard build tools (the built page in static/ IS committed: the VM has no Node.js)
+node_modules/
+
 # Python
 .venv/
 __pycache__/

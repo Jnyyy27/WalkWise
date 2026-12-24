@@ -68,6 +68,10 @@ class Database:
                           "ORDER BY id DESC LIMIT 1", (crossing_id, source))
         return rows[0] if rows else None
 
+    def last_event_id(self, crossing_id: str) -> Optional[int]:
+        return self.query("SELECT MAX(id) AS id FROM crossing_events WHERE crossing_id = ?",
+                          (crossing_id,))[0]["id"]
+
     def delete_old(self, now: float, days: int) -> int:
         """Remove old signal and status rows. Crossing events are never deleted."""
         limit = now - days * DAY_S
