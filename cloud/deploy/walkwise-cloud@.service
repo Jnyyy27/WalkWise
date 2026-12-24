@@ -1,0 +1,22 @@
+# Keeps the WalkWise cloud application running on the VM (starts after a reboot, restarts
+# after a crash). The text after @ is the Linux user that has the repository in ~/WalkWise:
+#
+#   sudo cp deploy/walkwise-cloud@.service /etc/systemd/system/
+#   sudo systemctl daemon-reload
+#   sudo systemctl enable --now walkwise-cloud@$USER
+[Unit]
+Description=WalkWise cloud application (MQTT to SQLite)
+Wants=network-online.target
+After=network-online.target mosquitto.service
+
+[Service]
+User=%i
+WorkingDirectory=/home/%i/WalkWise/cloud
+ExecStart=/home/%i/WalkWise/cloud/.venv/bin/python -m app.main
+Restart=always
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

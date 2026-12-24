@@ -10,7 +10,8 @@ database, which the web dashboard will use.
 | MQTT ingest, message checks, SQLite storage | Implemented |
 | Live state (signal, who is online) | Implemented in memory; not shown anywhere yet |
 | API and web dashboard | Planned |
-| VM deployment (automatic start, HTTPS, backup) | Planned |
+| Automatic start on the VM (`systemd`) | Implemented |
+| HTTPS and database backup | Planned |
 
 ## Architecture
 
@@ -34,6 +35,7 @@ crossing signal. Video never leaves the laptop.
 | `app/database.py`, `app/schema.sql` | SQLite storage |
 | `app/live_state.py` | Latest signal, and whether the laptop and Feather are online |
 | `deploy/mosquitto/` | Broker configuration and permissions used on the VM |
+| `deploy/walkwise-cloud@.service` | Starts the application automatically on the VM |
 
 ## Run it on a laptop (Windows PowerShell)
 
@@ -61,6 +63,53 @@ Press Enter in the simulator to request a crossing. The cloud application logs
 ```powershell
 .venv\Scripts\python.exe -m sqlite3 data\walkwise.db "SELECT ts, mode, pedestrian_count, total_s FROM crossing_events"
 ```
+
+## Run it on the GCP VM
+
+The code on the VM comes from GitHub. Change code on a laptop and push it; never edit it on
+the VM. Mosquitto must already be set up with the files in `deploy/mosquitto/`.
+
+First time (add `-b <branch>` to `git clone` to test a branch):
+
+```bash
+sudo apt install -y git python3-venv
+cd ~ && git clone https://github.com/Jnyyy27/WalkWise.git
+cd WalkWise/cloud
+python3 -m venv .venv
+.venv/bin/pip install -r requirements.txt
+cp .env.example .env && chmod 600 .env     # then fill in .env
+sudo cp deploy/walkwise-cloud@.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now walkwise-cloud@$USER
+```
+
+Update to the newest code:
+
+```bash
+cd ~/WalkWise && git pull --ff-only
+cloud/.venv/bin/pip install -r cloud/requirements.txt
+sudo systemctl restart walkwise-cloud@$USER
+```
+
+Check it:
+
+```bash
+systemctl status walkwise-cloud@$USER --no-pager
+journalctl -u walkwise-cloud@$USER -n 30 --no-pager     # last log lines
+```
+
+Run only one copy at a time: stop the service before starting the application by hand.
+
+## Connect the laptop without opening port 1883
+
+An SSH tunnel encrypts the connection. Leave this running on the laptop:
+
+```powershell
+ssh -N -L 18830:127.0.0.1:1883 <user>@<VM IP>
+```
+
+Then set `WALKWISE_MQTT_USER`, `WALKWISE_MQTT_PASS` and `WALKWISE_MQTT_PORT=18830`, and run
+the laptop program with `--mqtt-host 127.0.0.1`. The Feather cannot use a tunnel.
 
 ## Settings
 
