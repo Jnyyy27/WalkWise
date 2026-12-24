@@ -8,7 +8,7 @@ WalkWise controller over MQTT and drives:
 | Red LED | DON'T WALK |
 | Green LED | WALK (steady), then CLEARANCE (flashing, 2 Hz) |
 | TM1637 display | `----` when red · blinking `----` when a crossing is requested · countdown in seconds during WALK/CLEARANCE · `OFF` when the link to the controller is lost |
-| Buzzer (on board) | slow ticks during WALK, fast ticks during CLEARANCE (accessible signal for visually impaired pedestrians; the board's mute switch turns it off) |
+| Buzzer (on board) | one beep when the light turns green, then a warning beep on each of the last 3 seconds before red (in step with the display: 3, 2, 1). An accessible signal for visually impaired pedestrians; the board's mute switch turns it off |
 | RGB LED (on board) | blue blinking = joining Wi-Fi · yellow = no MQTT broker · red = no messages from the controller · green = all good |
 
 ## Fail-safe

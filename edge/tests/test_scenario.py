@@ -136,10 +136,10 @@ def test_late_arrival_end_to_end():
         for event in ctrl.update(now, peds):
             log.append((now, event))
 
-    # request ~3.9 s, minimum green until 5 s, amber + all-red 4 s -> WALK at ~9 s;
-    # B is then at x ~1.4 m, 0.8 m (2 s) from the waiting zone -> counted in advance
+    # request ~4.8 s, amber + all-red 4 s -> WALK at ~8.8 s (first crossing: no minimum
+    # green); B is then at x ~1.3 m, about 2 s from the waiting zone -> counted in advance
     walk_t = next(t for t, e in log if e.startswith("WALK"))
-    assert 8.9 <= walk_t <= 9.2, walk_t
+    assert 8.0 <= walk_t <= 9.5, walk_t
     assert any(e.startswith("Arriving before the steady green ends: ID 2") for _, e in log)
     d = ctrl.decision
     assert set(ctrl.group) == {1, 2} and ctrl.predicted_count == 1

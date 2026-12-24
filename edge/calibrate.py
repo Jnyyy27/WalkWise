@@ -258,11 +258,11 @@ def main() -> None:
                     if v is None:
                         print(f"Note: no {ZONE_NAMES[z]} drawn - it will cover the whole view")
                 calib.save(args.out)
-                preview = Path(args.out).with_suffix(".png")
-                cv2.imwrite(str(preview), view)
+                snapshot = Path(args.out).with_suffix(".png")  # not "preview": that is the window
+                cv2.imwrite(str(snapshot), view)
                 saved = True
                 print(f"Saved calibration to {args.out}")
-                print(f"Saved preview image to {preview}")
+                print(f"Saved preview image to {snapshot}")
                 print(f"Frame size {w}x{h}, rectangle {args.width} m x {args.length} m")
     finally:
         if cap is not None:

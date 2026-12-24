@@ -23,6 +23,14 @@ def approx(a, b, tol=0.01):
     return abs(a - b) <= tol
 
 
+def running(params=P):
+    """A controller in the middle of the day: a crossing has just finished, so the vehicles'
+    minimum green applies from t = 0 (at start-up it does not, see the test below)."""
+    c = CrossingController(params)
+    c.cycles = 1
+    return c
+
+
 def test_slowest_pedestrian_sets_time():
     d = decide_timing([Pedestrian(1, 1.3), Pedestrian(2, 0.5), Pedestrian(3, 1.0)], P)
     assert d.slowest_id == 2 and d.slowest_measured
@@ -70,7 +78,7 @@ def run_until(ctrl, t0, t1, peds, step=0.1):
 
 
 def test_full_cycle_with_button():
-    c = CrossingController(P)
+    c = running()
     peds = [Pedestrian(1, 0.5)]
     c.update(0.0, peds)
     assert c.state == DONT_WALK and not c.request_pending
@@ -87,11 +95,11 @@ def test_full_cycle_with_button():
     run_until(c, 9.1, 19.9, peds)             # CLEARANCE lasts 11 s
     assert c.state == CLEARANCE
     run_until(c, 20.0, 20.1, peds)
-    assert c.state == DONT_WALK and c.cycles == 1 and not c.request_pending
+    assert c.state == DONT_WALK and c.cycles == 2 and not c.request_pending
 
 
 def test_countdown_for_display():
-    c = CrossingController(P)
+    c = running()
     c.update(0.0, [Pedestrian(1, 0.5)], button=True)
     assert c.countdown_s(1.0) is None                    # red: nothing to count down
     run_until(c, 0.1, 5.0, [Pedestrian(1, 0.5)])         # WALK starts at 5.0 (15 s total)
@@ -103,7 +111,7 @@ def test_countdown_for_display():
 
 
 def test_auto_request_after_waiting():
-    c = CrossingController(P)
+    c = running()
     c.update(0.0, [Pedestrian(1, 1.0, waiting_for_s=1.0)])
     assert not c.request_pending                         # not waited long enough
     c.update(0.5, [Pedestrian(1, 1.0, waiting_for_s=2.5)])
@@ -111,14 +119,14 @@ def test_auto_request_after_waiting():
 
 
 def test_no_request_no_walk():
-    c = CrossingController(P)
+    c = running()
     run_until(c, 0.0, 20.0, [Pedestrian(1, 1.0)])        # walking past, never waiting
-    assert c.state == DONT_WALK and c.cycles == 0
+    assert c.state == DONT_WALK and c.cycles == 1
 
 
 def test_arrival_during_flashing_green_waits_for_next_crossing():
     """Late-arrival cut-off: someone reaching the kerb during CLEARANCE is not counted."""
-    c = CrossingController(P)
+    c = running()
     c.update(0.0, [Pedestrian(1, 1.2)], button=True)
     run_until(c, 0.1, 9.0, [Pedestrian(1, 1.2)])          # WALK 5-9 s, then CLEARANCE
     assert c.state == CLEARANCE
@@ -129,7 +137,7 @@ def test_arrival_during_flashing_green_waits_for_next_crossing():
 
 def test_late_arrival_during_steady_green_extends_time():
     """Part 2: a slower person steps into the waiting zone 2 s into WALK."""
-    c = CrossingController(P)
+    c = running()
     c.update(0.0, [Pedestrian(1, 1.2)], button=True)
     run_until(c, 0.1, 5.0, [Pedestrian(1, 1.2)])          # WALK starts at 5 s
     assert approx(c.decision.clearance_s, 5.0 / 1.2 + 1.0)
@@ -143,7 +151,7 @@ def test_late_arrival_during_steady_green_extends_time():
 
 
 def test_faster_late_arrival_does_not_change_time():
-    c = CrossingController(P)
+    c = running()
     c.update(0.0, [Pedestrian(1, 0.6)], button=True)
     run_until(c, 0.1, 5.0, [Pedestrian(1, 0.6)])
     total = c.decision.total_s
@@ -153,7 +161,7 @@ def test_faster_late_arrival_does_not_change_time():
 
 def test_approaching_pedestrian_counted_at_walk_start():
     """Part 1: someone 3.3 s from the kerb when WALK starts is timed for from the start."""
-    c = CrossingController(P)
+    c = running()
     waiting = Pedestrian(1, 1.2, waiting_for_s=5.0)
     near = Pedestrian(2, 0.6, arrives_in_s=3.3)            # arrives before WALK ends (4 s)
     far = Pedestrian(3, 0.3, arrives_in_s=6.0)             # arrives during flashing: not counted
@@ -164,13 +172,13 @@ def test_approaching_pedestrian_counted_at_walk_start():
 
 
 def test_approaching_people_cannot_request():
-    c = CrossingController(P)
+    c = running()
     run_until(c, 0.0, 10.0, [Pedestrian(1, 1.0, waiting_for_s=9.0, arrives_in_s=2.0)])
     assert not c.request_pending
 
 
 def test_late_arrival_protection_can_be_switched_off():
-    c = CrossingController(replace(P, late_arrivals=False))
+    c = running(replace(P, late_arrivals=False))
     c.update(0.0, [Pedestrian(1, 1.2)], button=True)
     run_until(c, 0.1, 5.0, [Pedestrian(1, 1.2), Pedestrian(2, 0.6, arrives_in_s=2.0)])
     total = c.decision.total_s
@@ -186,9 +194,21 @@ def test_time_to_reach():
     assert approx(time_to_reach((0.0, 3.0), (1.0, -1.0), kerb), 2.0)  # diagonal approach
 
 
+def test_first_request_after_startup_does_not_wait_for_minimum_green():
+    """Before the first crossing vehicles have had green all along: only amber + all-red."""
+    c = CrossingController(ROAD)
+    c.update(0.0, [])
+    c.update(1.0, [Pedestrian(1, 1.2)], button=True)
+    assert c.vehicle_signal(1.0) == "AMBER" and approx(c.walk_in_s(1.0), 4.0)
+    run_until(c, 1.1, 5.0, [Pedestrian(1, 1.2)])
+    assert c.state == WALK
+    run_until(c, 5.1, 20.0, [Pedestrian(1, 1.2)])         # crossing over (ends ~14.2 s)
+    assert c.cycles == 1 and 20.0 < c.vehicle_green_remaining_s(20.0) < 30.0  # now it applies
+
+
 def test_vehicle_phase_before_walk():
     """Request during the vehicles' minimum green: GREEN until 30 s, AMBER 3 s, ALL-RED 1 s."""
-    c = CrossingController(ROAD)
+    c = running(ROAD)
     peds = [Pedestrian(1, 0.5)]
     c.update(0.0, peds)
     c.update(10.0, peds, button=True)
@@ -213,10 +233,10 @@ def test_vehicle_phase_before_walk():
 
 
 def test_request_after_minimum_green_stops_vehicles_at_once():
-    c = CrossingController(ROAD)
+    c = running(ROAD)
     c.update(0.0, [])
     run_until(c, 0.1, 60.0, [])                            # long quiet period, no request
-    assert c.vehicle_signal(60.0) == "GREEN" and c.cycles == 0
+    assert c.vehicle_signal(60.0) == "GREEN" and c.cycles == 1
     c.update(60.1, [Pedestrian(1, 1.2)], button=True)
     assert c.vehicle_signal(60.1) == "AMBER"
     run_until(c, 60.2, 64.1, [Pedestrian(1, 1.2)])
@@ -224,7 +244,7 @@ def test_request_after_minimum_green_stops_vehicles_at_once():
 
 
 def test_status_and_crossing_event():
-    c = CrossingController(ROAD)
+    c = running(ROAD)
     peds = [Pedestrian(1, 1.3), Pedestrian(2, 0.6), Pedestrian(3, None)]
     c.update(0.0, peds)
     c.update(5.0, peds, button=True, source="auto")
@@ -239,7 +259,7 @@ def test_status_and_crossing_event():
     event = c.pop_new_crossing()
     assert event is not None and c.pop_new_crossing() is None   # delivered once
     assert event["late_arrivals"] == 0 and event["extended_s"] == 0
-    assert event["crossing"] == 1 and event["request_source"] == "auto"
+    assert event["crossing"] == 2 and event["request_source"] == "auto"
     assert approx(event["wait_s"], 29.0)                  # requested at 5 s, WALK at 34 s
     assert event["pedestrian_count"] == 3 and event["unmeasured_count"] == 1
     assert event["speeds_mps"] == [1.3, 0.6, None]

@@ -240,8 +240,12 @@ class CrossingController:
         return max(0.0, now - self.state_since)
 
     def vehicle_green_remaining_s(self, now: float) -> float:
-        """Seconds of the vehicles' guaranteed minimum green still to run."""
-        if self.state != DONT_WALK or self.state_since is None:
+        """Seconds of the vehicles' guaranteed minimum green still to run.
+
+        The minimum applies *between* crossings. Before the first crossing vehicles have
+        had green all along, so a request at start-up does not wait for it.
+        """
+        if self.state != DONT_WALK or self.state_since is None or self.cycles == 0:
             return 0.0
         return max(0.0, self.p.min_vehicle_green_s - (now - self.state_since))
 

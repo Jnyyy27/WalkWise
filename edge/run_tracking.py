@@ -112,6 +112,15 @@ def open_link(args: argparse.Namespace) -> SignalLink | None:
     return link
 
 
+MAX_FINISH_S = 120.0  # safety limit when finishing a crossing after a video file ends
+
+
+def crossing_busy(controller) -> bool:
+    """True while a crossing is requested or in progress."""
+    return controller is not None and (controller.request_pending
+                                       or controller.state != DONT_WALK)
+
+
 def offline_frame(w: int, h: int, fallback: bool) -> np.ndarray:
     frame = np.full((h, w, 3), 25, np.uint8)
     lines = ["CAMERA OFFLINE"] + (["Fixed-time fallback mode:",
@@ -167,6 +176,12 @@ def main() -> None:
     tracks = []
     lost_since = None       # when the live camera stopped sending frames
     fallback = False        # fixed-time mode while the camera is down
+    # Video files: if the clip ends during a crossing, finish it on the last frame
+    # (see below). Test clips are often shorter than amber + WALK + flashing green.
+    finishing = False
+    last_view = None        # last annotated video frame (without the side panel)
+    last_now = 0.0
+    step = 1.0 / (src.fps or 30.0)
     try:
         while True:
             # "now" is the capture time (live) or the video's own clock (file), so
@@ -178,9 +193,26 @@ def main() -> None:
                 lost_since, fallback = None, False
                 tracks = tracker.update(frame, timestamp=now)
                 frames += 1
+                last_now = now
+            elif not src.is_live:
+                # End of the video file. Stop, unless a crossing is under way: then keep
+                # the signal running on the last frame (people frozen where they were)
+                # until it is back to DON'T WALK, so the full cycle can be seen.
+                # (one crossing only: the frozen people must not request another)
+                if (last_view is None or not crossing_busy(controller)
+                        or (finishing and (controller.cycles > finish_cycles
+                                           or last_now - finish_start > MAX_FINISH_S))):
+                    break
+                if not finishing:
+                    finishing, finish_start, finish_cycles = True, last_now, controller.cycles
+                    print(f"[{time.strftime('%H:%M:%S')}] Video ended during a crossing: "
+                          "finishing it on the last frame")
+                last_now += step
+                now = last_now
+                frame = last_view.copy()
+                if preview:
+                    time.sleep(step)  # real time on screen; as fast as possible otherwise
             else:
-                if not src.is_live:
-                    break  # end of video file
                 now = time.time()
                 lost_since = lost_since or now
                 if not fallback and now - lost_since >= config.CAMERA_FAIL_S:
@@ -226,14 +258,17 @@ def main() -> None:
                 draw_trails(frame, tracker)
                 draw_tracks(frame, tracks, tracker.speed_unit, slowest_id)
                 draw_hud(frame, len(tracks), tracker.total_unique, fps)
+                last_view = frame.copy()
             if controller:
                 notes = [link.device_summary()] if link else ["Signal device: MQTT off"]
                 if fallback:
                     notes.append("MODE: FIXED-TIME (camera offline)")
+                if finishing:
+                    notes.append("VIDEO ENDED: finishing crossing")
                 frame = np.hstack([frame, side_panel(frame.shape[0], controller, tracks, now,
                                                      walking_zone, waiting_zone, notes)])
 
-            if args.save and ok:
+            if args.save and (ok or finishing):
                 writer = writer or open_writer(args.save, frame, src, fps, frames)
                 if writer:
                     writer.write(frame)

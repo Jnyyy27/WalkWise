@@ -47,7 +47,8 @@ unsigned long countdownEndMs = 0;   // when DON'T WALK returns
 // --- what the device is actually showing ---------------------------------------------
 Signal shown = SIG_RED;
 bool lastLinkOk = false;
-unsigned long nextBeepMs = 0;
+bool buzzerWasGreen = false;         // to beep once when the light turns green
+long lastWarnSecond = 0;             // last countdown second that got a warning beep
 unsigned long lastStatusMs = 0;
 unsigned long lastMqttAttemptMs = 0;
 unsigned long lastWifiAttemptMs = 0;
@@ -201,17 +202,28 @@ void updateDisplay(unsigned long now) {
   else display.setSegments(SEGS_OFF);
 }
 
+// One beep when the light turns green, then a warning beep on each of the last
+// BUZZER_WARN_LAST_S seconds of the countdown (3, 2, 1 - same numbers as the display).
 void updateBuzzer(unsigned long now) {
-  unsigned long every = 0;
-  if (shown == SIG_GREEN) every = BUZZER_WALK_EVERY_MS;
-  else if (shown == SIG_GREEN_FLASHING) every = BUZZER_CLEAR_EVERY_MS;
-  if (!BUZZER_ENABLED || every == 0) {
-    nextBeepMs = now;
+  bool greenNow = shown != SIG_RED;
+  bool justTurnedGreen = greenNow && !buzzerWasGreen;
+  buzzerWasGreen = greenNow;
+  if (!greenNow) {
+    lastWarnSecond = 0;
     return;
   }
-  if (reached(now, nextBeepMs)) {
-    tone(PIN_BUZZER, BUZZER_FREQ_HZ, BUZZER_BEEP_MS);
-    nextBeepMs = now + every;
+  if (!BUZZER_ENABLED) return;
+
+  if (justTurnedGreen) {
+    tone(PIN_BUZZER, BUZZER_FREQ_HZ, BUZZER_START_BEEP_MS);
+    return;
+  }
+  if (reached(now, countdownEndMs)) return;
+  long secondsLeft = (long)((countdownEndMs - now + 999) / 1000);  // as on the display
+  // != (not <) so a countdown that is extended (late arrival) warns again at the new end
+  if (secondsLeft <= BUZZER_WARN_LAST_S && secondsLeft != lastWarnSecond) {
+    lastWarnSecond = secondsLeft;
+    tone(PIN_BUZZER, BUZZER_FREQ_HZ, BUZZER_WARN_BEEP_MS);
   }
 }
 
@@ -246,6 +258,10 @@ void setup() {
   digitalWrite(PIN_PED_RED, HIGH);
   digitalWrite(PIN_PED_GREEN, LOW);
 
+  // Buzzer pin held LOW (silent) before powering the buzzer: a floating pin can pick up
+  // noise (e.g. Wi-Fi bursts) and make the buzzer click. tone() returns it to this level.
+  pinMode(PIN_BUZZER, OUTPUT);
+  digitalWrite(PIN_BUZZER, LOW);
   pinMode(PIN_VP_EN, OUTPUT);        // power for buzzer + RGB LED
   digitalWrite(PIN_VP_EN, HIGH);
 
