@@ -8,6 +8,9 @@ Topics (prefix walkwise/<crossing id>, see config.TOPIC_PREFIX):
                                                    publishes "false" itself if the laptop dies
     <prefix>/device/status      device -> laptop   {"online": ..., "signal": ..., ...}, retained,
                                                    with a last-will of {"online": false}
+    <prefix>/event              laptop -> cloud    one summary per crossing, sent when WALK
+                                                   starts (group, speeds, times), for the
+                                                   dashboard history
 
 The signal message is deliberately *not* retained: a device that reconnects must never
 act on an old "GREEN". The device treats a missing heartbeat as a lost link and goes to
@@ -41,6 +44,7 @@ class SignalLink:
         self.topic_signal = f"{prefix}/signal"
         self.topic_controller = f"{prefix}/controller/status"
         self.topic_device = f"{prefix}/device/status"
+        self.topic_event = f"{prefix}/event"
 
         self.connected = False
         self._closing = False
@@ -68,7 +72,7 @@ class SignalLink:
     def publish_signal(self, controller, now: float, mode: str = "camera") -> bool:
         """Send the signal state if it changed or the heartbeat is due. Returns True if sent."""
         st = controller.status(now)
-        key = (st["state"], st["request_pending"], mode)
+        key = (st["state"], st["vehicle"], st["request_pending"], mode)
         wall = time.monotonic()
         if key == self._last_key and wall - self._last_sent < self.heartbeat_s:
             return False
@@ -78,15 +82,24 @@ class SignalLink:
             "seq": self._seq,
             "state": st["state"],                    # DONT_WALK / WALK / CLEARANCE
             "signal": st["signal"],                  # RED / GREEN / GREEN_FLASHING
+            "vehicle": st["vehicle"],                # GREEN / AMBER / RED (modelled)
             "remaining_s": st["remaining_s"],        # left in the current phase
             "countdown_s": st["countdown_s"],        # left until DON'T WALK (display)
             "clearance_s": d.get("clearance_s"),
             "request_pending": st["request_pending"],
+            "walk_in_s": st["walk_in_s"],            # request pending: time until WALK
             "mode": mode,                            # "camera" or "fallback"
         }
         self.client.publish(self.topic_signal, json.dumps(payload), qos=0)
         self._last_key, self._last_sent = key, wall
         return True
+
+    def publish_crossing(self, crossing: dict, mode: str = "camera") -> None:
+        """One summary per crossing (from CrossingController.pop_new_crossing)."""
+        payload = {"ts": round(time.time(), 3), "mode": mode, **crossing}
+        # qos 1: the dashboard history should not lose crossings; not retained (history,
+        # not state).
+        self.client.publish(self.topic_event, json.dumps(payload), qos=1)
 
     @property
     def device_online(self) -> bool:

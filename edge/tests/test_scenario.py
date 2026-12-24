@@ -30,8 +30,8 @@ START_X, KERB_X = 0.2, 2.8
 
 PARAMS = TimingParams(crossing_length_m=5.0, walk_start_s=4.0, buffer_s=1.0,
                       min_clearance_s=3.0, max_clearance_s=30.0, unknown_speed_mps=0.9,
-                      baseline_speed_mps=1.2, min_dont_walk_s=5.0, auto_request=True,
-                      request_dwell_s=2.0)
+                      baseline_speed_mps=1.2, min_vehicle_green_s=5.0, vehicle_amber_s=3.0,
+                      all_red_s=1.0, auto_request=True, request_dwell_s=2.0)
 
 
 def floor_to_box(x, y):
@@ -114,6 +114,38 @@ def test_zones():
     d = ctrl.decision
     assert d.pedestrian_count == 3, "bystander outside the waiting zone must not count"
     assert d.slowest_id == 3 and 14.0 <= d.total_s <= 16.0
+
+
+
+def test_late_arrival_end_to_end():
+    """A waits at the kerb; slow B is still in the walking zone when WALK starts but will
+    reach the kerb within the steady green, so the crossing is timed for B."""
+    calib = Calibration.from_points(CORNERS_PX, W, L, (640, 480))
+    tracker = PedestrianTracker(model_path=None, to_world=calib.to_world,
+                                walking_zone=WALKING_ZONE)
+    ctrl = CrossingController(PARAMS)
+    log = []
+    for k in range(int(25 * FPS)):
+        now = k / FPS
+        a_x = min(START_X + 1.3 * now, 2.6)                 # A: fast, waits from ~1.8 s
+        tracks = [tracker.observe(1, floor_to_box(a_x, 0.5), 0.9, now)]
+        if now >= 6.0:                                       # B: appears later, 0.4 m/s
+            b_x = min(START_X + 0.4 * (now - 6.0), 2.6)
+            tracks.append(tracker.observe(2, floor_to_box(b_x, 1.5), 0.9, now))
+        peds = pedestrians_from_tracks(tracks, now, WAITING_ZONE, WALKING_ZONE)
+        for event in ctrl.update(now, peds):
+            log.append((now, event))
+
+    # request ~3.9 s, minimum green until 5 s, amber + all-red 4 s -> WALK at ~9 s;
+    # B is then at x ~1.4 m, 0.8 m (2 s) from the waiting zone -> counted in advance
+    walk_t = next(t for t, e in log if e.startswith("WALK"))
+    assert 8.9 <= walk_t <= 9.2, walk_t
+    assert any(e.startswith("Arriving before the steady green ends: ID 2") for _, e in log)
+    d = ctrl.decision
+    assert set(ctrl.group) == {1, 2} and ctrl.predicted_count == 1
+    assert d.slowest_id == 2 and abs(d.slowest_speed_mps - 0.4) < 0.04
+    assert 16.5 <= d.total_s <= 18.5, d.total_s           # ideal 4 + 5/0.4 + 1 = 17.5 s
+    assert not any("extended" in e for _, e in log)       # predicted, so no jump needed
 
 
 if __name__ == "__main__":

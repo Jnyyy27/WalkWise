@@ -51,21 +51,41 @@ MIN_WALK_SAMPLES = 10    # moving speed samples needed before a walking speed is
 # Signal cycle:  DON'T WALK (red) -> WALK (green) -> CLEARANCE (flashing green) -> DON'T WALK
 #   WALK      = WALK_START_S (time to notice the signal and step off the kerb)
 #   CLEARANCE = CROSSING_LENGTH_M / slowest walking speed + CLEARANCE_BUFFER_S
-CROSSING_LENGTH_M = 5.0     # kerb-to-kerb distance of the (simulated) crossing
-WALK_START_S = 4.0
+#   Pedestrian green = WALK (steady, fixed: notice the light, step off the kerb)
+#                    + CLEARANCE (flashing, adapts to the slowest walker: time to walk across)
+CROSSING_LENGTH_M = 4.0     # kerb-to-kerb distance: the "road" marked on the classroom floor
+                            # (a real 2-lane road is about 7 m - change it per crossing)
+WALK_START_S = 4.0          # steady green; also the late-arrival cut-off (see below)
 CLEARANCE_BUFFER_S = 1.0    # extra safety margin
 MIN_CLEARANCE_S = 3.0       # never shorter than this, even for a fast group
 MAX_CLEARANCE_S = 30.0      # cap, so one misdetection cannot stop traffic forever
 UNKNOWN_SPEED_MPS = 0.9     # assumed (conservatively slow) if a speed was not measured
 BASELINE_SPEED_MPS = 1.2    # design speed of a conventional fixed-time crossing,
                             # used only to show how WalkWise compares
-MIN_DONT_WALK_S = 5.0       # minimum DON'T WALK time between crossings (vehicles' turn)
+
+# --- Vehicle phase ----------------------------------------------------------------------
+# There are no vehicle lights in the hardware, but the controller models them so the
+# cycle behaves like a real road (and the dashboard can show it):
+#   vehicles GREEN (pedestrians DON'T WALK) for at least MIN_VEHICLE_GREEN_S
+#   -> crossing requested -> vehicles AMBER -> ALL-RED -> pedestrians WALK
+MIN_VEHICLE_GREEN_S = 30.0  # vehicles always get at least this much green between crossings
+VEHICLE_AMBER_S = 3.0       # amber before vehicles must stop
+ALL_RED_S = 1.0             # everyone red, so the last car clears before WALK
 
 # A crossing is requested automatically when someone has been standing in the waiting
 # zone for REQUEST_DWELL_S (contactless: no push button). The "c" key also requests one,
 # for testing.
 AUTO_REQUEST = True
 REQUEST_DWELL_S = 2.0
+
+# Late-arrival protection: anyone who reaches the waiting zone before the steady green
+# (WALK_START_S) ends is counted, so a slow latecomer still gets enough time to cross.
+#   1. when WALK starts: people in the walking zone heading for the kerb who will arrive
+#      within WALK_START_S (from their distance and current speed) are included
+#   2. during WALK: anyone who still steps into the waiting zone is added; if slower,
+#      the flashing green is extended (never shortened, still capped by MAX_CLEARANCE_S)
+# Arrivals during the flashing green are not counted: they wait for the next crossing.
+LATE_ARRIVAL_PROTECTION = True
 
 # --- Floor zones ----------------------------------------------------------------------
 #   WALKING ZONE: the approach path. Walking speed is measured only here.
@@ -89,9 +109,12 @@ MQTT_PASSWORD = os.environ.get("WALKWISE_MQTT_PASS") or None
 CROSSING_ID = "crossing1"
 TOPIC_PREFIX = f"walkwise/{CROSSING_ID}"
 SIGNAL_HEARTBEAT_S = 1.0     # resend the signal state this often (device fail-safe relies on it)
+# Topics: <TOPIC_PREFIX>/signal, /controller/status, /device/status and /event (one summary
+# per crossing, for the dashboard history). See broker/README.md.
 
 # --- Camera failure fallback ------------------------------------------------------------
 # With no push button, the camera is the only way to request a crossing. If it stops
 # sending frames, switch to a normal fixed-time cycle so pedestrians are never stranded.
 CAMERA_FAIL_S = 3.0          # no frames for this long = camera down
-FALLBACK_DONT_WALK_S = 30.0  # fixed-time mode: a WALK phase after every 30 s of DON'T WALK
+FALLBACK_DONT_WALK_S = 30.0  # fixed-time mode: request a crossing after every 30 s of
+                             # DON'T WALK (WALK follows after the amber + all-red time)

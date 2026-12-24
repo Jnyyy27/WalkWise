@@ -48,6 +48,7 @@ class Track:
     first_seen: float
     last_seen: float
     speed: Optional[float] = None        # units/second, None until enough history
+    velocity: Optional[tuple[float, float]] = None  # (vx, vy) units/second: speed + direction
     # --- only filled in when calibrated (metres) ---
     walking_speed: Optional[float] = None     # m/s, median of speeds while moving
     stationary_since: Optional[float] = None  # time they stopped moving (None = moving)
@@ -147,16 +148,19 @@ class PedestrianTracker:
         track.last_seen = now
         track.history.append((now, track.position[0], track.position[1]))
         track.trail_px.append(foot_px)
-        track.speed = self._estimate_speed(track.history, now)
+        track.velocity = self._estimate_velocity(track.history, now)
+        track.speed = None if track.velocity is None else math.hypot(*track.velocity)
         if self.to_world is not None:
             self._update_walking(track, now)
         return track
 
-    def _estimate_speed(self, history: deque, now: float) -> Optional[float]:
-        """Speed = straight-line displacement / time over the recent window.
+    def _estimate_velocity(self, history: deque, now: float
+                           ) -> Optional[tuple[float, float]]:
+        """Velocity = straight-line displacement / time over the recent window.
 
         Displacement (not summed path length) is used because bounding boxes jitter
-        slightly every frame; summing tiny jitters would overestimate speed.
+        slightly every frame; summing tiny jitters would overestimate speed. Its length
+        is the speed; its direction shows where the person is heading.
         """
         window = [p for p in history if now - p[0] <= self.speed_window_s]
         if len(window) < 2:
@@ -166,7 +170,7 @@ class PedestrianTracker:
         span = t1 - t0
         if span < self.min_speed_span_s:
             return None
-        return math.hypot(x1 - x0, y1 - y0) / span
+        return (x1 - x0) / span, (y1 - y0) / span
 
     def _update_walking(self, track: Track, now: float) -> None:
         """Update the remembered walking speed and the standing-still timer."""

@@ -1,6 +1,7 @@
 """Drawing helpers for the live WalkWise camera view."""
 from __future__ import annotations
 
+import math
 from typing import TYPE_CHECKING
 
 import cv2
@@ -118,6 +119,7 @@ def _zone_status(t, now, walking_zone, waiting_zone, in_zone) -> str:
 
 PANEL_W = 320
 SIGNAL_COLOURS = {"RED": (0, 0, 200), "GREEN": (0, 170, 0), "GREEN_FLASHING": (0, 170, 0)}
+VEHICLE_COLOURS = {"GREEN": (0, 200, 0), "AMBER": (0, 190, 255), "RED": (0, 0, 230)}
 
 
 def side_panel(height: int, controller, tracks: list[Track], now: float,
@@ -148,10 +150,22 @@ def side_panel(height: int, controller, tracks: list[Track], now: float,
         put(f"{rem:.0f} s left", white, 0.6, 1, dy=26)
     y = 70
 
+    # --- vehicles (modelled: no vehicle lights in the hardware) -------------------------
+    veh = controller.vehicle_signal(now)
+    put("Vehicles:", grey, 0.5, 1)
+    cv2.circle(panel, (110, y - 5), 7, VEHICLE_COLOURS[veh], -1, cv2.LINE_AA)
+    detail = veh
+    if veh == "GREEN":
+        left = controller.vehicle_green_remaining_s(now)
+        detail += f" (min {left:.0f} s more)" if left > 0 else " (min time done)"
+    elif veh == "RED" and st == DONT_WALK:
+        detail = "ALL-RED"
+    cv2.putText(panel, detail, (124, y), FONT, 0.5, white, 1, cv2.LINE_AA)
+
     if st == DONT_WALK:
         if controller.request_pending:
-            wait = controller.dont_walk_remaining_s(now)
-            put(f"Request ({controller.request_source}): WALK in {wait:.0f} s", (0, 215, 255))
+            wait = math.ceil(controller.walk_in_s(now))  # never shows "0 s" before WALK
+            put(f"Request ({controller.request_source}): WALK in {wait} s", (0, 215, 255))
         else:
             put("Waiting for a crossing request", grey)
 
@@ -165,6 +179,11 @@ def side_panel(height: int, controller, tracks: list[Track], now: float,
         put(f"Slowest: {d.slowest_speed_mps:.2f} m/s{assumed} [{who}]")
         put(f"WalkWise: {d.total_s:5.1f} s", (0, 230, 0), 0.6, 2, dy=28)
         put(f"Fixed:    {d.baseline_total_s:5.1f} s", grey, 0.6, 1, dy=24)
+        extra = controller.predicted_count + controller.late_count
+        if extra:
+            ext = controller.extended_s
+            put(f"Late arrivals counted: {extra}" + (f" (+{ext:.1f} s)" if ext > 0 else ""),
+                (0, 215, 255))
         if d.capped:
             put("Capped at maximum time", red)
     else:
@@ -182,8 +201,12 @@ def side_panel(height: int, controller, tracks: list[Track], now: float,
         else:  # only "measuring" while they are actually moving
             walk = "measuring" if t.stationary_since is None else "-"
         status = _zone_status(t, now, walking_zone, waiting_zone, in_zone)
+        if st != DONT_WALK and t.track_id in controller.group:
+            status += " *"  # counted in the current crossing
         colour = red if t.track_id == slowest_id else _colour_for(t.track_id)
         put(f"ID {t.track_id:<3} {walk:<10} {status}", colour, 0.48)
+    if st != DONT_WALK and tracks:
+        put("* = counted in this crossing", grey, 0.42, dy=20)
 
     for i, note in enumerate(reversed(notes or [])):
         colour = (80, 80, 255) if ("OFFLINE" in note or "FIXED" in note) else (0, 215, 255)

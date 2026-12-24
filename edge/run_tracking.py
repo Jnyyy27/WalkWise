@@ -115,7 +115,8 @@ def open_link(args: argparse.Namespace) -> SignalLink | None:
 def offline_frame(w: int, h: int, fallback: bool) -> np.ndarray:
     frame = np.full((h, w, 3), 25, np.uint8)
     lines = ["CAMERA OFFLINE"] + (["Fixed-time fallback mode:",
-                                   f"WALK after every {config.FALLBACK_DONT_WALK_S:.0f} s"]
+                                   f"crossing after every {config.FALLBACK_DONT_WALK_S:.0f} s"
+                                   " of red"]
                                   if fallback else ["Waiting for frames..."])
     for i, text in enumerate(lines):
         cv2.putText(frame, text, (30, h // 2 - 30 + 34 * i), cv2.FONT_HERSHEY_SIMPLEX,
@@ -186,7 +187,7 @@ def main() -> None:
                     fallback = True
                     tracks, waiting = [], []
                     print(f"[{time.strftime('%H:%M:%S')}] Camera lost: fixed-time fallback "
-                          f"(WALK every {config.FALLBACK_DONT_WALK_S:.0f} s)")
+                          f"(crossing after every {config.FALLBACK_DONT_WALK_S:.0f} s of red)")
                 frame = offline_frame(w, h, fallback)
 
             slowest_id = None
@@ -199,14 +200,19 @@ def main() -> None:
                                                source="fixed-time" if due else "button")
                 else:
                     if ok:
-                        waiting = pedestrians_from_tracks(tracks, now, waiting_zone)
+                        waiting = pedestrians_from_tracks(tracks, now, waiting_zone,
+                                                          walking_zone)
                     events = controller.update(now, waiting, button=button)
                 for event in events:
                     print(f"[{time.strftime('%H:%M:%S')}] {event}")
                 if controller.state != DONT_WALK and controller.decision:
                     slowest_id = controller.decision.slowest_id
+                crossing = controller.pop_new_crossing()
                 if link:
-                    link.publish_signal(controller, now, "fallback" if fallback else "camera")
+                    mode = "fallback" if fallback else "camera"
+                    link.publish_signal(controller, now, mode)
+                    if crossing:
+                        link.publish_crossing(crossing, mode)
             button = False
 
             if ok:
