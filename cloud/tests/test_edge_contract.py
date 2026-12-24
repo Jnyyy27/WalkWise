@@ -1,9 +1,12 @@
 """Checks that the cloud accepts what the laptop code in edge/ really sends.
 
 If a change in edge/ breaks a message format, this test fails before deployment.
+The laptop code needs OpenCV and NumPy. The VM does not have them, so the test is skipped
+there: run it on a laptop with the laptop AI's Python environment.
 """
 import sys
 import unittest
+from importlib.util import find_spec
 from pathlib import Path
 from unittest.mock import patch
 
@@ -15,6 +18,8 @@ EDGE = Path(__file__).resolve().parents[2] / "edge"
 
 
 @unittest.skipUnless((EDGE / "signal_link.py").exists(), "edge/ is not available")
+@unittest.skipUnless(find_spec("cv2") and find_spec("numpy"),
+                     "needs the laptop AI's packages (OpenCV, NumPy)")
 class EdgeContractTest(unittest.TestCase):
     def test_full_crossing(self):
         sys.path.insert(0, str(EDGE))

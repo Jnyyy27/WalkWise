@@ -117,7 +117,13 @@ cd cloud
 ```
 
 `tests/test_edge_contract.py` runs the real laptop code and checks that the cloud accepts
-its messages.
+its messages. It needs OpenCV and NumPy, so it is skipped on the VM (`OK (skipped=1)`). To
+include it, run the tests on a laptop with the laptop AI's environment:
+
+```powershell
+cd cloud
+..\walkwise-env\Scripts\python.exe -m unittest
+```
 
 ## Security
 
