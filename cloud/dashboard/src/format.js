@@ -17,5 +17,5 @@ export const signed = (value) =>
 
 export const isTest = (mode) => mode !== 'camera' && mode !== 'fallback'
 export const modeName = (mode) =>
-  ({ camera: 'Camera (adaptive)', fallback: 'Fixed-time (camera offline)' })[mode] ??
-  `Test (${mode})`
+  ({ camera: 'Adaptive (camera)', fallback: 'Fixed (camera offline)' })[mode] ??
+  'Adaptive (simulator)'

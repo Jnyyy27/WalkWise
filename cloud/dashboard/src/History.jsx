@@ -7,7 +7,7 @@ const PERIODS = [['today', 'Today'], ['7d', 'Last 7 days'], ['30d', 'Last 30 day
 
 function Tile({ label, value, unit, note }) {
   return (
-    <div className="card tile">
+    <div className="tile">
       <div className="label">{label}</div>
       <div className="figure">{value}{value !== '–' && unit && <small> {unit}</small>}</div>
       <div className="note">{note}</div>
@@ -17,16 +17,16 @@ function Tile({ label, value, unit, note }) {
 
 function Tiles({ s }) {
   return (
-    <div className="tiles">
-      <Tile label="Crossings" value={s.crossings} note={`${s.pedestrians} pedestrians in total`} />
+    <div className="card tiles">
       <Tile label="Extra time given" value={signed(s.avg_extra_s)} unit="s"
-        note="average, compared with fixed timing" />
+        note="average per crossing, compared with fixed timing" />
+      <Tile label="Crossings" value={s.crossings} note={`${s.pedestrians} pedestrians`} />
       <Tile label="Slowest walker" value={number(s.slowest_speed_mps, 2)} unit="m/s"
-        note="lowest measured speed" />
+        note="lowest measured" />
       <Tile label="Waiting time" value={number(s.avg_wait_s)} unit="s"
-        note="average, request to walk" />
+        note="average until walk" />
       <Tile label="Group size" value={number(s.avg_pedestrians)} unit="people"
-        note={`average; ${s.late_arrivals} arrived late`} />
+        note={`average, ${s.late_arrivals} came late`} />
     </div>
   )
 }
@@ -63,14 +63,26 @@ function EventTable({ events }) {
             ))}
           </tbody>
         </table>
-        {events.length === 0 && <div className="empty">No crossings in this period</div>}
       </div>
     </section>
   )
 }
 
-export default function History({ lastEventId }) {
-  const [period, setPeriod] = useState('today')
+function Empty({ period, showMonth, showTest }) {
+  return (
+    <div className="card nothing">
+      <h3>No crossings {period === 'today' ? 'today' : 'in this period'}</h3>
+      <p>New crossings appear here by themselves.</p>
+      <div>
+        {period !== '30d' && <button type="button" onClick={showMonth}>Show last 30 days</button>}
+        {showTest && <button type="button" onClick={showTest}>Include test data</button>}
+      </div>
+    </div>
+  )
+}
+
+export default function History({ lastEventId, testRunning }) {
+  const [period, setPeriod] = useState('7d')
   const [includeTest, setIncludeTest] = useState(false)
   const { history, loading, error } = useHistory(period, includeTest, lastEventId)
 
@@ -84,19 +96,29 @@ export default function History({ lastEventId }) {
               onClick={() => setPeriod(key)}>{name}</button>
           ))}
         </div>
-        <label>
+        <label className="switch">
           <input type="checkbox" checked={includeTest}
             onChange={(e) => setIncludeTest(e.target.checked)} />
           Include test data
         </label>
-        {includeTest && <span className="tag">Numbers below include simulated crossings</span>}
+        {includeTest && <span className="tag">Numbers include simulated crossings</span>}
+        {!includeTest && testRunning && (
+          <span className="tag">Simulator crossings are hidden</span>
+        )}
         {error && <span className="tag">Could not load history. Trying again…</span>}
       </div>
       {history && (
         <div className={loading ? 'loading' : undefined}>
-          <Tiles s={history.summary} />
-          <Charts history={history} />
-          <EventTable events={history.events} />
+          {history.events.length === 0
+            ? <Empty period={period} showMonth={() => setPeriod('30d')}
+                showTest={!includeTest && (() => setIncludeTest(true))} />
+            : (
+              <>
+                <Tiles s={history.summary} />
+                <Charts history={history} />
+                <EventTable events={history.events} />
+              </>
+            )}
         </div>
       )}
     </section>

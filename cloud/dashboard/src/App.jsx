@@ -1,5 +1,5 @@
 import { useLive } from './data.js'
-import { clock, dayTime } from './format.js'
+import { clock, dayTime, isTest } from './format.js'
 import History from './History.jsx'
 import Live from './Live.jsx'
 
@@ -13,7 +13,7 @@ function Alert({ level, title, text }) {
   return (
     <div className={`alert ${level}`}>
       <span className="icon" aria-hidden="true">{level === 'critical' ? '✕' : '!'}</span>
-      <strong>{title}</strong> <span>{text}</span>
+      <div><strong>{title}</strong> <span>{text}</span></div>
     </div>
   )
 }
@@ -31,9 +31,15 @@ export default function App() {
   return (
     <main>
       <header>
-        <div>
-          <h1>WalkWise</h1>
-          <p>Smart pedestrian crossing · Crossing 1</p>
+        <div className="brand">
+          <svg viewBox="0 0 40 40" aria-hidden="true">
+            <rect width="40" height="40" rx="9" />
+            <path d="M9 11h22M9 17h22M9 23h22M9 29h22" />
+          </svg>
+          <div>
+            <h1>WalkWise</h1>
+            <p>Smart pedestrian signal, Crossing 1</p>
+          </div>
         </div>
         {live && !lost && (
           <div className="status">
@@ -44,7 +50,7 @@ export default function App() {
         )}
       </header>
 
-      <div role="status">
+      <div role="status" className="alerts">
         {lost && (
           <Alert level="critical" title="Dashboard is disconnected"
             text="Live values are hidden. Trying to reconnect…" />
@@ -57,7 +63,8 @@ export default function App() {
       </div>
 
       {live && !lost && <Live live={live} />}
-      <History lastEventId={live?.last_event_id} />
+      <History lastEventId={live?.last_event_id}
+        testRunning={!lost && live?.controller_online && isTest(live.signal.mode)} />
     </main>
   )
 }

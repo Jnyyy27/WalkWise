@@ -70,7 +70,7 @@ const xAxis = (props) => (
     {...props} />
 )
 const bar = (dataKey) => (
-  <Bar dataKey={dataKey} fill={SERIES} maxBarSize={24} radius={[4, 4, 0, 0]}
+  <Bar dataKey={dataKey} fill={SERIES} maxBarSize={32} radius={[4, 4, 0, 0]}
     activeBar={{ fillOpacity: 0.8 }} isAnimationActive={false} />
 )
 const cursor = { fill: 'var(--text-1)', fillOpacity: 0.05 }
@@ -96,8 +96,8 @@ export default function Charts({ history }) {
 
   return (
     <div className="charts">
-      <ChartCard title="Crossing time: WalkWise and fixed timing" empty={empty}
-        subtitle={`Seconds of pedestrian green per crossing${newest}`}
+      <ChartCard title="WalkWise compared with fixed timing" empty={empty}
+        subtitle={`Seconds given to pedestrians at each crossing${newest}`}
         columns={['Time', 'WalkWise (s)', 'Fixed (s)', 'Difference (s)']}
         rows={events.map((e) => [label(e.ts), number(e.total_s), number(e.baseline_total_s),
           signed(e.total_s - e.baseline_total_s)])}
