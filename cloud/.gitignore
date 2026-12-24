@@ -1,0 +1,15 @@
+# Secrets - never commit these
+.env
+*.pem
+*.key
+
+# SQLite databases and backups (created when the app runs)
+data/
+backups/
+*.db
+*.db-*
+*.sqlite*
+
+# Python
+.venv/
+__pycache__/

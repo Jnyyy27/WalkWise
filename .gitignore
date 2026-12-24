@@ -23,3 +23,6 @@ firmware/**/secrets.h
 # Calibration snapshot from calibrate.py (a photo of the room, may show people).
 # calibration.json (numbers only) is fine to commit.
 edge/calibration.png
+
+# Other calibration snapshots (calibrate.py --out <name>.json also saves <name>.png)
+edge/*.png

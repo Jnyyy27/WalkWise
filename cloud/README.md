@@ -1,0 +1,127 @@
+# WalkWise cloud application
+
+Runs on the GCP VM. It listens to the crossing's MQTT messages and stores them in a SQLite
+database, which the web dashboard will use.
+
+**Status**
+
+| Part | State |
+|---|---|
+| MQTT ingest, message checks, SQLite storage | Implemented |
+| Live state (signal, who is online) | Implemented in memory; not shown anywhere yet |
+| API and web dashboard | Planned |
+| VM deployment (automatic start, HTTPS, backup) | Planned |
+
+## Architecture
+
+```
+Laptop (edge/) ─────┐                      ┌──────────── GCP VM ───────────────┐
+                    ├── MQTT ─► Mosquitto ─┼─► ingest ─► SQLite                │
+Feather (firmware/) ┘                      │     └────► live state ─► API,     │
+                                           │                 dashboard (planned)│
+                                           └────────────────────────────────────┘
+```
+
+This program is **read only**: it never publishes MQTT messages, so it cannot change the
+crossing signal. Video never leaves the laptop.
+
+| File | Job |
+|---|---|
+| `app/main.py` | Starts and stops everything |
+| `app/config.py` | Reads the settings |
+| `app/ingest.py` | MQTT connection; decides what to save |
+| `app/messages.py` | Checks every message before it is used |
+| `app/database.py`, `app/schema.sql` | SQLite storage |
+| `app/live_state.py` | Latest signal, and whether the laptop and Feather are online |
+| `deploy/mosquitto/` | Broker configuration and permissions used on the VM |
+
+## Run it on a laptop (Windows PowerShell)
+
+Needs Python 3.12 and an MQTT broker (see `../broker/README.md` for a local one).
+
+```powershell
+cd cloud
+python -m venv .venv
+.venv\Scripts\python.exe -m pip install -r requirements.txt
+Copy-Item .env.example .env      # then fill in .env
+.venv\Scripts\python.exe -m app.main
+```
+
+Press Ctrl+C to stop. To send test messages without a camera, run the simulator in another
+terminal (it needs the laptop AI's Python environment):
+
+```powershell
+cd edge
+python simulate_signal.py --mqtt-host 127.0.0.1
+```
+
+Press Enter in the simulator to request a crossing. The cloud application logs
+`Saved crossing at crossing1 ...` when the flashing green starts. To see the saved data:
+
+```powershell
+.venv\Scripts\python.exe -m sqlite3 data\walkwise.db "SELECT ts, mode, pedestrian_count, total_s FROM crossing_events"
+```
+
+## Settings
+
+Copy `.env.example` to `.env`. Real environment variables win over the file.
+
+| Name | Meaning |
+|---|---|
+| `CLOUD_MQTT_HOST`, `CLOUD_MQTT_PORT` | Broker address |
+| `CLOUD_MQTT_USER`, `CLOUD_MQTT_PASS` | The read-only `dashboard` account |
+| `CLOUD_MQTT_CLIENT_ID` | Must be different for every running copy |
+| `CLOUD_MQTT_TOPIC` | What to subscribe to |
+| `CLOUD_DB_PATH` | SQLite file |
+| `CLOUD_RETENTION_DAYS` | How long signal and status rows are kept |
+| `CLOUD_LOG_LEVEL` | `DEBUG`, `INFO`, `WARNING` or `ERROR` |
+
+## MQTT messages
+
+The message formats belong to `edge/` and `firmware/`; see `../broker/README.md`.
+
+| Topic (`walkwise/crossing1/...`) | What is stored |
+|---|---|
+| `event` | Every crossing, once |
+| `signal` | Only when the lights or the mode change |
+| `controller/status` | Every change |
+| `device/status` | Every change, plus one sample per minute |
+
+- Broken messages are logged and skipped.
+- A crossing is confirmed to the broker only after it is saved. If this program restarts,
+  the broker keeps new crossings and delivers them afterwards.
+- `{"online": true}` is a stored message and can be old. The laptop therefore counts as
+  online only if a signal arrived in the last 5 s, and the Feather only if a status arrived
+  in the last 15 s.
+
+## Database
+
+| Table | Content | Kept |
+|---|---|---|
+| `crossing_events` | One row per crossing | Forever |
+| `signal_changes` | Light changes | `CLOUD_RETENTION_DAYS` |
+| `status_log` | Laptop and Feather status | `CLOUD_RETENTION_DAYS` |
+
+- Times are UTC. Malaysia time is UTC+8.
+- `crossing` restarts at 1 whenever the laptop program restarts, so duplicates are found by
+  `crossing_id` + `ts`.
+- `mode = 'simulator'` marks test data. Leave it out of real statistics.
+
+## Tests
+
+No broker or hardware needed:
+
+```powershell
+cd cloud
+.venv\Scripts\python.exe -m unittest
+```
+
+`tests/test_edge_contract.py` runs the real laptop code and checks that the cloud accepts
+its messages.
+
+## Security
+
+- Passwords belong only in `.env`, which Git ignores. This repository is public: if a
+  password is ever pushed, change it immediately.
+- MQTT does not use TLS yet, so messages and MQTT passwords from the laptop and the Feather
+  are not encrypted on the network. This is a known limitation of the demonstration.

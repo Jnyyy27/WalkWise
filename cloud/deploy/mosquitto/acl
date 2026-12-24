@@ -1,0 +1,19 @@
+# On the VM: /etc/mosquitto/acl
+# Who may send (write) and receive (read) each topic. Passwords are NOT stored here.
+
+# Laptop AI controller
+user edge
+topic write walkwise/crossing1/signal
+topic write walkwise/crossing1/controller/status
+topic write walkwise/crossing1/event
+topic read walkwise/crossing1/device/status
+
+# Maker Feather
+user feather
+topic read walkwise/crossing1/signal
+topic read walkwise/crossing1/controller/status
+topic write walkwise/crossing1/device/status
+
+# Cloud application: read only
+user dashboard
+topic read walkwise/#
