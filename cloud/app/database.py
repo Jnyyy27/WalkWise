@@ -1,6 +1,7 @@
 """SQLite storage. The table definitions are in schema.sql."""
 from __future__ import annotations
 
+import json
 import sqlite3
 import threading
 from pathlib import Path
@@ -43,6 +44,19 @@ class Database:
         return self._insert("crossing_events", row,
                             "ON CONFLICT (crossing_id, ts) DO NOTHING")
 
+    def add_demo_events(self, crossing_id: str, events: list[dict[str, Any]]) -> None:
+        """Save many simulated crossings at once (see demo.py)."""
+        if not events:
+            return
+        columns = ("crossing_id", "received_at", "raw_json", *events[0])
+        rows = [(crossing_id, e["ts"], "{}",
+                 *(json.dumps(v) if isinstance(v, list) else v for v in e.values()))
+                for e in events]
+        with self._lock, self._db:
+            self._db.executemany(
+                f"INSERT INTO crossing_events ({', '.join(columns)}) "
+                f"VALUES ({', '.join('?' * len(columns))})", rows)
+
     def add_rejected(self, crossing_id: str, received_at: float, reason: str,
                      payload: bytes) -> None:
         """Note a crossing that did not pass the checks. It is never part of any statistic."""
@@ -75,6 +89,20 @@ class Database:
         rows = self.query("SELECT * FROM status_log WHERE crossing_id = ? AND source = ? "
                           "ORDER BY id DESC LIMIT 1", (crossing_id, source))
         return rows[0] if rows else None
+
+    def last_seen(self, crossing_id: str, part: str) -> Optional[float]:
+        """The last saved heartbeat of the 'controller', 'camera' or 'device'. An offline
+        message is not a heartbeat: the broker can send it long after the part went silent."""
+        if part == "device":
+            sql = ("SELECT MAX(received_at) AS at FROM status_log "
+                   "WHERE crossing_id = ? AND source = 'device' AND online = 1")
+            return self.query(sql, (crossing_id,))[0]["at"]
+        camera = "AND mode = 'camera'" if part == "camera" else ""
+        sql = ("SELECT MAX(received_at) AS at FROM ("
+               f"SELECT received_at FROM signal_changes WHERE crossing_id = ? {camera} "
+               "UNION ALL SELECT received_at FROM status_log WHERE crossing_id = ? "
+               f"AND source = 'controller' AND online = 1 AND mode IS NOT NULL {camera})")
+        return self.query(sql, (crossing_id, crossing_id))[0]["at"]
 
     def last_event_id(self, crossing_id: str) -> Optional[int]:
         return self.query("SELECT MAX(id) AS id FROM crossing_events WHERE crossing_id = ?",

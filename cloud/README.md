@@ -32,7 +32,10 @@ crossing signal. Video never leaves the laptop.
 | `app/messages.py` | Checks every message before it is used |
 | `app/database.py`, `app/schema.sql` | SQLite storage |
 | `app/live_state.py` | Latest signal, and whether the laptop and Feather are online |
-| `app/history.py` | Averages and counts for the dashboard |
+| `app/history.py` | Peak hours, averages and counts for the dashboard |
+| `app/demo.py` | Simulated crossings; Crossing 2 uses its timing rules |
+| `app/insights.py` | Cards, charts and records of one crossing between two dates |
+| `app/sites.py` | The crossings on the dashboard: Crossing 1 (real), Crossing 2 (simulated) |
 | `app/api.py` | Web API; also serves the dashboard page |
 | `dashboard/` | Dashboard source code (React, Recharts) |
 | `static/` | The built dashboard. Generated: do not edit by hand |
@@ -128,14 +131,28 @@ ssh -N -L 8000:127.0.0.1:8000 <user>@<VM IP>
 |---|---|
 | `/api/live` | Signal, countdown, who is online, current alerts |
 | `/api/stream` | The same, pushed to the browser (Server-Sent Events) |
-| `/api/history?period=today` | Crossings, averages, counts. `period`: `today`, `7d`, `30d`; `include_test=true` adds simulator data |
+| `/api/history?period=week&date=2026-12-25` | Totals and averages of Crossing 1, for the `day`, `week`, `month` or `year` that contains `date` (default: today). `data`: `real`, `test` (real + simulator) or `demo` |
+| `/api/sites/stream` | Live state of every crossing |
+| `/api/insights?site=crossing1&start=2026-12-01&end=2026-12-31` | Numbers for the Analytics page |
+| `/api/records?start=2026-12-01&end=2026-12-31` | Single crossings. Optional: `site`, `kind` (`real`, `camera`, `offline`, `test`, `all`) |
 | `/api/health` | Is the application working? |
 | `/docs` | Automatic API documentation |
 
-- Test crossings (any mode except `camera` and `fallback`) are hidden unless "Include test
-  data" is ticked.
-- Averages leave out `fallback` crossings, because nobody is measured while the camera is
-  offline.
+| Page | Content |
+|---|---|
+| Live Status | Current signal, countdown, equipment and today's crossings. A part is "Offline" when no heartbeat arrived in time. If this program cannot reach the MQTT broker, every part of Crossing 1 becomes "Offline"; its log must show "Connected" |
+| Analytics | Cards and charts of one crossing, or both compared, for a day, week, month or chosen dates |
+| Crossing Records | Every crossing with its times and slowest speed |
+
+**Crossing 2 is simulated**: 10 invented records (Analytics, Crossing Records) and, separately, an
+invented day for Live Status with 1 to 3 minutes between crossings (`quiet_time`) and
+fixed totals (`DEMO_TODAY`). Both are in
+`app/sites.py` and are never written to the SQLite file. The pages do not mark them as
+simulated, so say so when you show them. `app/sites.py` explains how to connect a real second crossing.
+
+Averages leave out `fallback` crossings: nobody is measured while the camera is offline. Test
+crossings (any mode except `camera` and `fallback`) are not shown on any page; use
+`/api/records` with `kind=test` to see them.
 
 To change the page you need Node.js 22 on a laptop. The VM does not need it: the built page
 in `static/` is committed.
@@ -169,7 +186,7 @@ The message formats belong to `edge/` and `firmware/`; see `../broker/README.md`
 | Topic (`walkwise/crossing1/...`) | What is stored |
 |---|---|
 | `event` | Every crossing, once |
-| `signal` | Only when the lights or the mode change |
+| `signal` | When the lights or the mode change; otherwise once per minute that the laptop is online |
 | `controller/status` | Every change |
 | `device/status` | Every change, plus one sample per minute |
 
@@ -184,7 +201,7 @@ The message formats belong to `edge/` and `firmware/`; see `../broker/README.md`
   the broker keeps new crossings and delivers them afterwards.
 - `{"online": true}` is a stored message and can be old. The laptop therefore counts as
   online only if a signal arrived in the last 5 s, and the Feather only if a status arrived
-  in the last 15 s.
+  in the last 15 s. The laptop reports the camera, so the camera is also offline when the laptop is.
 
 ## Database
 

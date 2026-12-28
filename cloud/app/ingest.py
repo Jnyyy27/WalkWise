@@ -19,6 +19,7 @@ from .live_state import LiveState
 log = logging.getLogger("walkwise.ingest")
 
 DEVICE_SAMPLE_S = 60.0   # save an unchanged device status this often (Wi-Fi history)
+SIGNAL_SAMPLE_S = 60.0   # save that the laptop is alive this often ("last seen")
 
 
 class MessageHandler:
@@ -28,6 +29,7 @@ class MessageHandler:
                  clock: Callable[[], float] = time.time) -> None:
         self.db, self.live, self.clock = db, live, clock
         self._last_signal: dict[str, tuple] = {}
+        self._signal_saved: dict[str, float] = {}
         self._last_status: dict[tuple[str, str], tuple[tuple, float]] = {}
 
     def handle(self, topic: str, payload: bytes, retained: bool = False) -> None:
@@ -75,6 +77,14 @@ class MessageHandler:
         if self._last_signal.get(crossing_id) != key_of(signal):
             self.db.add_signal_change(crossing_id, now, signal)
             self._last_signal[crossing_id] = key_of(signal)
+            self._signal_saved[crossing_id] = now
+        elif crossing_id not in self._signal_saved:
+            self._signal_saved[crossing_id] = self.db.last_seen(crossing_id, "controller") or 0.0
+        if now - self._signal_saved[crossing_id] >= SIGNAL_SAMPLE_S:
+            self.db.add_status(crossing_id, now, "controller", {
+                "online": True, "link": None, "mode": signal["mode"], "rssi": None,
+                "uptime_s": None})
+            self._signal_saved[crossing_id] = now
 
     def _status(self, crossing_id: str, source: str, status: dict[str, Any], now: float,
                 retained: bool) -> None:

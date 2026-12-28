@@ -16,6 +16,8 @@ class _Crossing:
     controller_offline_at: Optional[float] = None   # last {"online": false}
     device: Optional[dict[str, Any]] = None
     device_at: Optional[float] = None
+    camera_heard_at: Optional[float] = None         # last signal decided with the camera
+    device_heard_at: Optional[float] = None         # last heartbeat, not the goodbye message
 
 
 def _age(now: float, then: Optional[float]) -> Optional[float]:
@@ -34,6 +36,8 @@ class LiveState:
         with self._lock:
             c = self._get(crossing_id)
             c.signal, c.signal_at = signal, now
+            if signal["mode"] == "camera":
+                c.camera_heard_at = now
 
     def set_controller(self, crossing_id: str, status: dict[str, Any], now: float) -> None:
         with self._lock:
@@ -46,6 +50,15 @@ class LiveState:
         with self._lock:
             c = self._get(crossing_id)
             c.device, c.device_at = status, None if retained else now
+            if status["online"] and not retained:
+                c.device_heard_at = now
+
+    def last_seen(self, crossing_id: str) -> dict[str, Optional[float]]:
+        """The last heartbeat of each part since this program started."""
+        with self._lock:
+            c = self._crossings.get(crossing_id, _Crossing())
+            return {"controller": c.signal_at, "camera": c.camera_heard_at,
+                    "device": c.device_heard_at}
 
     def snapshot(self, crossing_id: str, now: float) -> dict[str, Any]:
         """'online' needs recent messages: a stored {"online": true} alone is not enough."""

@@ -2,12 +2,12 @@ import { useCountdown } from './data.js'
 import { dayTime, isTest, modeName } from './format.js'
 import Scene from './Scene.jsx'
 
-const STATES = {
+export const STATES = {
   DONT_WALK: { label: "Don't walk", colour: 'red' },
   WALK: { label: 'Walk', colour: 'green' },
   CLEARANCE: { label: 'Finish crossing', colour: 'green flashing' },
 }
-const VEHICLE = { GREEN: 'Go', AMBER: 'Prepare to stop', RED: 'Stop' }
+export const VEHICLE = { GREEN: 'Go', AMBER: 'Prepare to stop', RED: 'Stop' }
 const BOARD = { RED: 'Red', GREEN: 'Green', GREEN_FLASHING: 'Flashing green' }
 
 function uptime(seconds) {
@@ -16,7 +16,7 @@ function uptime(seconds) {
   return minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)} h ${minutes % 60} min`
 }
 
-function Wifi({ rssi }) {
+export function Wifi({ rssi }) {
   if (rssi == null) return '–'
   const bars = rssi >= -60 ? 3 : rssi >= -75 ? 2 : 1
   return (
@@ -29,7 +29,7 @@ function Wifi({ rssi }) {
   )
 }
 
-function Person({ walking }) {
+export function Person({ walking }) {
   return (
     <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor"
       strokeWidth="2.7" strokeLinecap="round" strokeLinejoin="round">

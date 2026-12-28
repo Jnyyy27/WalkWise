@@ -79,6 +79,17 @@ class HandlerTest(unittest.TestCase):
         self.send("signal", encode(SIGNAL, state="WALK", signal="GREEN", vehicle="RED"))
         self.assertEqual([r["signal"] for r in self.rows("signal_changes")], ["RED", "GREEN"])
 
+    def test_unchanged_signal_is_sampled_for_last_seen(self):
+        for second in range(0, 151):
+            self.now = NOW + second
+            self.send("signal", encode(SIGNAL, mode="camera" if second < 90 else "fallback"))
+        self.now += 15
+        self.send("controller/status", OFFLINE)     # the last will is not a heartbeat
+        self.send("device/status", OFFLINE)
+        self.assertEqual(len(self.rows("signal_changes")), 2)
+        self.assertEqual([self.db.last_seen("crossing1", part) for part in
+                          ("controller", "camera", "device")], [NOW + 150, NOW + 60, None])
+
     def test_restart_does_not_repeat_the_last_rows(self):
         self.send("signal", encode(SIGNAL))
         self.send("device/status", encode(DEVICE))
