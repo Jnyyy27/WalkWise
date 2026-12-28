@@ -7,7 +7,7 @@ CREATE TABLE IF NOT EXISTS crossing_events (
     crossing_id        TEXT    NOT NULL,   -- from the topic, e.g. crossing1
     ts                 REAL    NOT NULL,   -- when the laptop sent the event
     received_at        REAL    NOT NULL,   -- when this server received it
-    mode               TEXT    NOT NULL,   -- camera, fallback or simulator
+    mode               TEXT    NOT NULL,   -- camera, fallback, video or simulator
     request_source     TEXT,               -- auto, button or fixed-time
     crossing           INTEGER,            -- counter; restarts at 1 with the laptop program
     wait_s             REAL,
@@ -28,6 +28,15 @@ CREATE TABLE IF NOT EXISTS crossing_events (
     planned_total_s    REAL,
     raw_json           TEXT    NOT NULL,   -- the original message
     UNIQUE (crossing_id, ts)               -- MQTT may deliver the same event twice
+);
+
+-- Crossings that did not pass the checks in messages.py, and why. Not used in statistics.
+CREATE TABLE IF NOT EXISTS rejected_events (
+    id          INTEGER PRIMARY KEY,
+    crossing_id TEXT NOT NULL,
+    received_at REAL NOT NULL,
+    reason      TEXT NOT NULL,
+    payload     TEXT NOT NULL              -- the original message
 );
 
 -- One row each time the lights change (not one per second), from .../signal.

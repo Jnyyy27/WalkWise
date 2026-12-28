@@ -63,7 +63,12 @@ class HandlerTest(unittest.TestCase):
     def test_bad_event_is_not_saved(self):
         with self.assertRaises(InvalidMessage):
             self.send("event", b"{broken")
+        with self.assertRaises(InvalidMessage):
+            self.send("event", encode(EVENT, pedestrian_count=0, speeds_mps=[]))
         self.assertEqual(self.rows("crossing_events"), [])
+        rejected = self.rows("rejected_events")
+        self.assertEqual([r["payload"][:7] for r in rejected], ["{broken", '{"ts": '])
+        self.assertIn("nobody was counted", rejected[1]["reason"])
 
     # --- signal ---
 

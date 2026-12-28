@@ -88,7 +88,7 @@ class SignalLink:
             "clearance_s": d.get("clearance_s"),
             "request_pending": st["request_pending"],
             "walk_in_s": st["walk_in_s"],            # request pending: time until WALK
-            "mode": mode,                            # "camera" or "fallback"
+            "mode": mode,                            # "camera", "fallback" or "video"
         }
         self.client.publish(self.topic_signal, json.dumps(payload), qos=0)
         self._last_key, self._last_sent = key, wall

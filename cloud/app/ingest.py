@@ -37,10 +37,17 @@ class MessageHandler:
             log.debug("Ignored topic %s", topic)
             return
         crossing_id, kind = target
-        data, now = messages.parse_json(payload), self.clock()
+        now = self.clock()
         if kind == "event":
-            self._event(crossing_id, messages.check_event(data, now), payload, now)
-        elif kind == "signal":
+            try:
+                event = messages.check_event(messages.parse_json(payload), now)
+            except messages.InvalidMessage as e:   # keep it apart, with the reason
+                self.db.add_rejected(crossing_id, now, str(e), payload)
+                raise
+            self._event(crossing_id, event, payload, now)
+            return
+        data = messages.parse_json(payload)
+        if kind == "signal":
             self._signal(crossing_id, messages.check_signal(data), now)
         else:
             self._status(crossing_id, kind, messages.check_status(data), now, retained)

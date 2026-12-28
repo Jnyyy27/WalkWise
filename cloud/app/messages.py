@@ -10,8 +10,12 @@ import json
 from typing import Any, Optional
 
 MAX_PAYLOAD_BYTES = 8192          # real messages are well under 1 KB
-MIN_TS = 1_500_000_000            # 2017: anything older is not a real timestamp
-MAX_FUTURE_S = 86_400             # allow a laptop clock up to one day ahead
+MAX_FUTURE_S = 300                # a laptop clock may be a few minutes ahead
+MAX_LATE_S = 7 * 86_400           # the broker keeps crossings while this program is off
+MAX_SPEED_MPS = 5.0               # faster than people run across a road
+MAX_WAIT_S = 300.0
+MAX_CROSSING_S = 120.0
+ROUNDING = 0.05                   # the laptop rounds its numbers
 
 KINDS = {
     "signal": "signal",
@@ -74,6 +78,15 @@ def _number(data: dict, name: str, required: bool = False, low: float = -1e6,
     if not low <= value <= high:
         raise InvalidMessage(f"{name} is out of range: {value}")
     return float(value)
+
+
+def _positive(data: dict, name: str, required: bool = False,
+              high: float = MAX_CROSSING_S) -> Optional[float]:
+    """For speeds and green times, where zero is as impossible as a negative number."""
+    value = _number(data, name, required, low=0, high=high)
+    if value == 0:
+        raise InvalidMessage(f"{name} must be more than 0")
+    return value
 
 
 def _whole(data: dict, name: str, required: bool = False, low: int = 0,
@@ -140,32 +153,50 @@ def check_status(data: dict) -> dict[str, Any]:
     }
 
 
+def _check_together(event: dict[str, Any], speeds: Optional[list]) -> None:
+    """Each value can be fine alone while the crossing as a whole is impossible."""
+    people = event["pedestrian_count"]
+    if people == 0 and event["mode"] != "fallback":   # in fallback nobody can be counted
+        raise InvalidMessage("nobody was counted although the camera was working")
+    if abs(event["walk_s"] + event["clearance_s"] - event["total_s"]) > ROUNDING:
+        raise InvalidMessage("total_s is not walk_s + clearance_s")
+    if speeds is None:
+        return
+    if len(speeds) != people:
+        raise InvalidMessage(f"{len(speeds)} speeds for {people} pedestrians")
+    measured = [speed for speed in speeds if speed is not None]
+    if measured and event["slowest_speed_mps"] > min(measured) + ROUNDING:
+        raise InvalidMessage("slowest_speed_mps is not the slowest speed")
+
+
 def check_event(data: dict, received_at: float) -> dict[str, Any]:
     speeds = data.get("speeds_mps")
     if speeds is not None:
         if not isinstance(speeds, list):
             raise InvalidMessage("speeds_mps must be a list")
         for speed in speeds:
-            _number({"speeds_mps": speed}, "speeds_mps", low=0)
-    return {
-        "ts": _number(data, "ts", True, MIN_TS, received_at + MAX_FUTURE_S),
+            _positive({"speeds_mps": speed}, "speeds_mps", high=MAX_SPEED_MPS)
+    event = {
+        "ts": _number(data, "ts", True, received_at - MAX_LATE_S, received_at + MAX_FUTURE_S),
         "mode": _text(data, "mode", True),
         "request_source": _text(data, "request_source"),
         "crossing": _whole(data, "crossing"),
-        "wait_s": _number(data, "wait_s", low=0),
+        "wait_s": _number(data, "wait_s", low=0, high=MAX_WAIT_S),
         "pedestrian_count": _whole(data, "pedestrian_count", True),
         "unmeasured_count": _whole(data, "unmeasured_count"),
         "speeds_mps": None if speeds is None else json.dumps(speeds),
-        "slowest_speed_mps": _number(data, "slowest_speed_mps", True, low=0),
+        "slowest_speed_mps": _positive(data, "slowest_speed_mps", True, MAX_SPEED_MPS),
         "slowest_id": _whole(data, "slowest_id"),
         "slowest_measured": _flag(data, "slowest_measured"),
-        "walk_s": _number(data, "walk_s", True, low=0),
-        "clearance_s": _number(data, "clearance_s", True, low=0),
-        "total_s": _number(data, "total_s", True, low=0),
-        "baseline_total_s": _number(data, "baseline_total_s", True, low=0),
+        "walk_s": _positive(data, "walk_s", True),
+        "clearance_s": _positive(data, "clearance_s", True),
+        "total_s": _positive(data, "total_s", True),
+        "baseline_total_s": _positive(data, "baseline_total_s", True),
         "capped": _flag(data, "capped"),
         "predicted_arrivals": _whole(data, "predicted_arrivals"),
         "late_arrivals": _whole(data, "late_arrivals"),
-        "extended_s": _number(data, "extended_s"),
-        "planned_total_s": _number(data, "planned_total_s", low=0),
+        "extended_s": _number(data, "extended_s", low=0),
+        "planned_total_s": _positive(data, "planned_total_s"),
     }
+    _check_together(event, speeds)
+    return event

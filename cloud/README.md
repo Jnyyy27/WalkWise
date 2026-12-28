@@ -173,7 +173,13 @@ The message formats belong to `edge/` and `firmware/`; see `../broker/README.md`
 | `controller/status` | Every change |
 | `device/status` | Every change, plus one sample per minute |
 
-- Broken messages are logged and skipped.
+- A crossing is checked **before** it is saved. If it is broken or impossible it goes to
+  `rejected_events` with the reason, never to `crossing_events`. Rejected are: missing or wrong
+  fields; negative numbers; a speed or green time of 0; speeds above 5 m/s; a wait above 300 s or
+  a crossing above 120 s; a time more than 5 minutes ahead or 7 days old; nobody counted while
+  the camera works; numbers that contradict each other (total, number of speeds, slowest speed).
+- Nobody counted is normal in `fallback` mode, because the camera is off: those are saved.
+- Other broken messages are logged and skipped.
 - A crossing is confirmed to the broker only after it is saved. If this program restarts,
   the broker keeps new crossings and delivers them afterwards.
 - `{"online": true}` is a stored message and can be old. The laptop therefore counts as
@@ -187,11 +193,13 @@ The message formats belong to `edge/` and `firmware/`; see `../broker/README.md`
 | `crossing_events` | One row per crossing | Forever |
 | `signal_changes` | Light changes | `CLOUD_RETENTION_DAYS` |
 | `status_log` | Laptop and Feather status | `CLOUD_RETENTION_DAYS` |
+| `rejected_events` | Crossings that failed the checks, and why | `CLOUD_RETENTION_DAYS` |
 
 - Times are UTC. Malaysia time is UTC+8.
 - `crossing` restarts at 1 whenever the laptop program restarts, so duplicates are found by
   `crossing_id` + `ts`.
-- `mode = 'simulator'` marks test data. Leave it out of real statistics.
+- `mode = 'simulator'` and `mode = 'video'` (a recorded video) mark test data. Leave them out of
+  real statistics.
 
 ## Tests
 

@@ -8,6 +8,7 @@ from typing import Any, Optional
 
 SCHEMA_FILE = Path(__file__).with_name("schema.sql")
 DAY_S = 86_400
+MAX_REJECTED_BYTES = 8192
 
 
 class Database:
@@ -42,6 +43,13 @@ class Database:
         return self._insert("crossing_events", row,
                             "ON CONFLICT (crossing_id, ts) DO NOTHING")
 
+    def add_rejected(self, crossing_id: str, received_at: float, reason: str,
+                     payload: bytes) -> None:
+        """Note a crossing that did not pass the checks. It is never part of any statistic."""
+        self._insert("rejected_events", {
+            "crossing_id": crossing_id, "received_at": received_at, "reason": reason,
+            "payload": payload[:MAX_REJECTED_BYTES].decode("utf-8", errors="replace")})
+
     def add_signal_change(self, crossing_id: str, received_at: float,
                           signal: dict[str, Any]) -> None:
         self._insert("signal_changes", {
@@ -73,9 +81,9 @@ class Database:
                           (crossing_id,))[0]["id"]
 
     def delete_old(self, now: float, days: int) -> int:
-        """Remove old signal and status rows. Crossing events are never deleted."""
+        """Remove old signal, status and rejected rows. Crossing events are never deleted."""
         limit = now - days * DAY_S
         with self._lock, self._db:
             return sum(self._db.execute(f"DELETE FROM {table} WHERE received_at < ?",
                                         (limit,)).rowcount
-                       for table in ("signal_changes", "status_log"))
+                       for table in ("signal_changes", "status_log", "rejected_events"))

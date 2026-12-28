@@ -241,7 +241,8 @@ def main() -> None:
                     slowest_id = controller.decision.slowest_id
                 crossing = controller.pop_new_crossing()
                 if link:
-                    mode = "fallback" if fallback else "camera"
+                    # a recorded video is a test: the cloud must not count it as real people
+                    mode = "fallback" if fallback else "camera" if src.is_live else "video"
                     link.publish_signal(controller, now, mode)
                     if crossing:
                         link.publish_crossing(crossing, mode)

@@ -6,7 +6,7 @@ from app.history import get_history
 from app.ingest import MessageHandler
 from app.live_state import LiveState
 
-from .samples import DEVICE, EVENT, SIGNAL, TOPIC, encode
+from .samples import DEVICE, SIGNAL, TOPIC, crossing, encode
 
 MIDNIGHT = 1_798_128_000.0                 # 25 Dec 2026, 00:00 in Malaysia
 NOW = MIDNIGHT + 10.5 * 3600               # 10:30
@@ -23,7 +23,9 @@ class DashboardTest(unittest.TestCase):
         self.handler.handle(TOPIC + topic, payload, retained)
 
     def event(self, ts, **changes):
-        self.send("event", encode(EVENT, ts=ts, **changes))
+        now, self.now = self.now, ts           # received when it happened
+        self.send("event", encode(crossing(ts=ts, **changes)))
+        self.now = now
 
     def history(self, period="today", include_test=False):
         return get_history(self.db, "crossing1", period, include_test, NOW)

@@ -37,6 +37,36 @@ class MessagesTest(unittest.TestCase):
             with self.subTest(change), self.assertRaises(InvalidMessage):
                 messages.check_event({**EVENT, **change}, NOW)
 
+    def test_impossible_zero_and_negative_values(self):
+        for name in ("slowest_speed_mps", "walk_s", "clearance_s", "total_s",
+                     "baseline_total_s", "planned_total_s", "speeds_mps"):
+            for value in (0, -1):
+                change = {name: [1.0, value] if name == "speeds_mps" else value}
+                with self.subTest(change), self.assertRaises(InvalidMessage):
+                    messages.check_event({**EVENT, **change}, NOW)
+        for name in ("wait_s", "extended_s", "late_arrivals"):
+            messages.check_event({**EVENT, name: 0}, NOW)      # zero can really happen
+            with self.subTest(name), self.assertRaises(InvalidMessage):
+                messages.check_event({**EVENT, name: -1}, NOW)
+
+    def test_impossible_crossings(self):
+        for change in ({"pedestrian_count": 0, "speeds_mps": []},      # nobody, camera working
+                       {"pedestrian_count": 5},                        # only 2 speeds
+                       {"slowest_speed_mps": 1.5},                     # 0.7 is slower
+                       {"speeds_mps": [50.0, 0.7]}, {"total_s": 99.0}, {"wait_s": 10_000.0},
+                       {"total_s": 1000.0, "clearance_s": 996.0},
+                       {"ts": NOW + 3600}, {"ts": NOW - 30 * 86_400}):
+            with self.subTest(change), self.assertRaises(InvalidMessage):
+                messages.check_event({**EVENT, **change}, NOW)
+
+    def test_unusual_but_possible_crossings(self):
+        for change in ({"mode": "fallback", "pedestrian_count": 0, "speeds_mps": [],
+                        "slowest_speed_mps": 0.9},                     # the camera is off
+                       {"speeds_mps": [1.3, None], "slowest_speed_mps": 0.9},  # one assumed
+                       {"ts": NOW - 86_400}):                          # kept by the broker
+            with self.subTest(change):
+                messages.check_event({**EVENT, **change}, NOW)
+
     def test_bad_signals(self):
         for change in ({"state": "RUN"}, {"signal": "GREEN"}, {"vehicle": "BLUE"},
                        {"countdown_s": -1}, {"mode": None}):

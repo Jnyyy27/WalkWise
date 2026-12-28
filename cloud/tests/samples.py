@@ -19,5 +19,14 @@ EVENT = {"ts": 1_767_000_000.0, "mode": "camera", "crossing": 1, "request_source
          "late_arrivals": 1, "extended_s": 2.38, "planned_total_s": 8.33}
 
 
+def crossing(**changes) -> dict:
+    """EVENT with changes; the values that depend on them are adjusted too."""
+    event = {**EVENT, **changes}
+    people = event["pedestrian_count"]
+    event["speeds_mps"] = [event["slowest_speed_mps"]] * people
+    event["clearance_s"] = event["total_s"] - event["walk_s"]
+    return event
+
+
 def encode(message: dict, **changes) -> bytes:
     return json.dumps({**message, **changes}).encode()
