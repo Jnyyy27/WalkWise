@@ -1,11 +1,11 @@
 import { useState } from 'react'
-import { hourRange, hourStart, perDay } from './format.js'
+import { count, hourRange, hourStart } from './format.js'
 
 export const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
 const STEPS = 6
 
 /** Weekday by hour. The darker the cell (lighter in dark mode), the more people. */
-export default function Heatmap({ weekdays, peak, unit = 'people per hour' }) {
+export default function Heatmap({ weekdays, peak }) {
   const [shown, setShown] = useState(null) // the cell under the mouse
   const max = Math.max(1, peak?.people ?? 0)
   const level = (people) => (people ? Math.max(1, Math.ceil((people / max) * STEPS)) : 0)
@@ -35,7 +35,7 @@ export default function Heatmap({ weekdays, peak, unit = 'people per hour' }) {
               : { right: `calc(${24.4 - shown.hour} * (100% - 44px) / 24)` }),
           }}>
             <div>
-              {shown.people == null ? 'No records' : <><strong>{perDay(shown.people)}</strong> people</>}
+              {shown.people == null ? 'No records' : <><strong>{count(shown.people)}</strong> people</>}
             </div>
             <div>{DAYS[shown.day]}, {hourRange(shown.hour)}</div>
           </div>
@@ -44,7 +44,7 @@ export default function Heatmap({ weekdays, peak, unit = 'people per hour' }) {
       <div className="scale">
         <span>0</span>
         {Array.from({ length: STEPS }, (_, i) => <i key={i} className={`h${i + 1}`} />)}
-        <span>{perDay(max)} {unit}</span>
+        <span>{count(max)} people</span>
         {peak && <span className="peakkey"><i className="peak" />Busiest hour</span>}
       </div>
     </div>

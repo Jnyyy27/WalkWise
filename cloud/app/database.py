@@ -1,7 +1,6 @@
 """SQLite storage. The table definitions are in schema.sql."""
 from __future__ import annotations
 
-import json
 import sqlite3
 import threading
 from pathlib import Path
@@ -43,19 +42,6 @@ class Database:
                "raw_json": raw_json}
         return self._insert("crossing_events", row,
                             "ON CONFLICT (crossing_id, ts) DO NOTHING")
-
-    def add_demo_events(self, crossing_id: str, events: list[dict[str, Any]]) -> None:
-        """Save many simulated crossings at once (see demo.py)."""
-        if not events:
-            return
-        columns = ("crossing_id", "received_at", "raw_json", *events[0])
-        rows = [(crossing_id, e["ts"], "{}",
-                 *(json.dumps(v) if isinstance(v, list) else v for v in e.values()))
-                for e in events]
-        with self._lock, self._db:
-            self._db.executemany(
-                f"INSERT INTO crossing_events ({', '.join(columns)}) "
-                f"VALUES ({', '.join('?' * len(columns))})", rows)
 
     def add_rejected(self, crossing_id: str, received_at: float, reason: str,
                      payload: bytes) -> None:

@@ -25,77 +25,18 @@ export function useLive() {
   return { live, lost }
 }
 
-/** The live state of every crossing (new pages). `receivedAt` as in useLive. */
-export function useSites() {
-  const [state, setState] = useState(null)
-  const [lost, setLost] = useState(false)
-
-  useEffect(() => {
-    let last = performance.now()
-    const source = new EventSource('/api/sites/stream')
-    source.onmessage = (message) => {
-      last = performance.now()
-      const { now, sites } = JSON.parse(message.data)
-      setState({ now, sites: sites.map((site) => ({ ...site, receivedAt: last })) })
-      setLost(false)
-    }
-    const timer = setInterval(() => setLost(performance.now() - last > LOST_AFTER_MS), 1000)
-    return () => {
-      source.close()
-      clearInterval(timer)
-    }
-  }, [])
-  return { now: state?.now, sites: state?.sites, lost }
-}
-
-/** Loads one or more addresses; again when `version` changes and once per minute. */
-export function useLoad(urls, version) {
+/** Loads an address; again when `version` changes and once per minute. */
+export function useLoad(url, version) {
   const [result, setResult] = useState(null)
   const [error, setError] = useState(false)
-  const key = urls.join(' ')
 
   useEffect(() => {
     const abort = new AbortController()
     const load = async () => {
       try {
-        const data = await Promise.all(key.split(' ').map(async (url) => {
-          const response = await fetch(url, { signal: abort.signal })
-          if (!response.ok) throw new Error(response.statusText)
-          return response.json()
-        }))
-        setResult({ key, data })
-        setError(false)
-      } catch {
-        if (!abort.signal.aborted) setError(true)
-      }
-    }
-    load()
-    const timer = setInterval(load, 60_000)
-    return () => {
-      abort.abort()
-      clearInterval(timer)
-    }
-  }, [key, version])
-
-  // `key` tells which addresses the data belongs to; older data stays visible but faded
-  return { data: result?.data, loaded: result?.key, loading: result?.key !== key, error }
-}
-
-/** Crossing history. Loads again when a new crossing is saved, and once per minute.
- *  date: null = the current period. */
-export function useHistory({ period, date, data }, lastEventId) {
-  const [history, setHistory] = useState(null)
-  const [error, setError] = useState(false)
-  const view = `${period} ${date} ${data}`
-
-  useEffect(() => {
-    const abort = new AbortController()
-    const load = async () => {
-      try {
-        const query = new URLSearchParams({ period, data, ...(date && { date }) })
-        const response = await fetch(`/api/history?${query}`, { signal: abort.signal })
+        const response = await fetch(url, { signal: abort.signal })
         if (!response.ok) throw new Error(response.statusText)
-        setHistory({ ...(await response.json()), view })
+        setResult({ url, data: await response.json() })
         setError(false)
       } catch {
         if (!abort.signal.aborted) setError(true)
@@ -107,10 +48,10 @@ export function useHistory({ period, date, data }, lastEventId) {
       abort.abort()
       clearInterval(timer)
     }
-  }, [period, date, data, view, data === 'demo' ? null : lastEventId])
+  }, [url, version])
 
-  // While another view loads, the old numbers stay visible but faded.
-  return { history, loading: history?.view !== view, error }
+  // While other dates load, the old data stays visible but faded.
+  return { data: result?.data, loading: result?.url !== url, error }
 }
 
 /** Seconds left of a value sent by the laptop, counted down between messages. */

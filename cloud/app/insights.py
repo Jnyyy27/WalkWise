@@ -1,14 +1,16 @@
-"""Numbers and records of one crossing between two dates, for the dashboard pages."""
+"""Numbers and records between two dates, for the dashboard pages."""
 from __future__ import annotations
 
 import json
 from collections import Counter
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 from typing import Any
 
 from .database import Database
-from .history import HOUR_S, MALAYSIA_OFFSET_S, midnight
 
+MALAYSIA = timezone(timedelta(hours=8))    # no daylight saving
+MALAYSIA_OFFSET_S = 8 * 3600
+HOUR_S = 3600
 DESIGN_SPEED_MPS = 1.2     # what fixed timing assumes (BASELINE_SPEED_MPS in edge/config.py)
 SPEED_STEPS = 10           # speeds are counted in steps of 0.2 m/s; the last is "1.8+"
 MAX_SHOWN = 40             # up to this many crossings, the page draws each one
@@ -20,11 +22,15 @@ COLUMNS = ("id, ts, mode, request_source, wait_s, walk_s, pedestrian_count, spee
            "extended_s")
 
 
-def _rows(db: Database, crossing_id: str, start: date, end: date, where: str = REAL,
+def midnight(day: date) -> float:
+    return datetime(day.year, day.month, day.day, tzinfo=MALAYSIA).timestamp()
+
+
+def _rows(db: Database, crossing_id: str, start: date, end: date,
           order: str = "ts") -> list[dict[str, Any]]:
-    """Crossings from the first moment of 'start' to the last moment of 'end'."""
+    """Real crossings from the first moment of 'start' to the last moment of 'end'."""
     rows = db.query(f"SELECT {COLUMNS} FROM crossing_events WHERE crossing_id = ? "
-                    f"AND ts >= ? AND ts < ? AND {where} ORDER BY {order}",
+                    f"AND ts >= ? AND ts < ? AND {REAL} ORDER BY {order}",
                     (crossing_id, midnight(start), midnight(end + timedelta(days=1))))
     for row in rows:
         row["speeds_mps"] = json.loads(row["speeds_mps"] or "[]")
@@ -83,9 +89,7 @@ def get_insights(db: Database, crossing_id: str, start: date, end: date) -> dict
             "measured": len(measured),
             "fixed_too_short": sum(e > 0 for e in extra),
             "avg_extra_s": _average(extra),
-            "avg_total_s": _average([r["total_s"] for r in measured]),
             "avg_fixed_s": _average([r["baseline_total_s"] for r in measured]),
-            "late_arrivals": sum(r["late_arrivals"] or 0 for r in rows),
         },
         "bucket": "hour" if start == end else "day",
         "over_time": buckets,
@@ -98,24 +102,21 @@ def get_insights(db: Database, crossing_id: str, start: date, end: date) -> dict
     }
 
 
-def get_records(db: Database, crossing_id: str, start: date, end: date,
-                kind: str) -> list[dict[str, Any]]:
-    """Newest first. kind: real, camera, offline, test or all."""
-    where = {"real": REAL, "camera": "mode = 'camera'", "offline": "mode = 'fallback'",
-             "test": f"NOT {REAL}", "all": "1"}[kind]
-    rows = _rows(db, crossing_id, start, end, where, f"ts DESC LIMIT {MAX_RECORDS}")
+def get_records(db: Database, crossing_id: str, start: date,
+                end: date) -> list[dict[str, Any]]:
+    """Single crossings, newest first."""
+    rows = _rows(db, crossing_id, start, end, f"ts DESC LIMIT {MAX_RECORDS}")
     for r in rows:
         # The laptop sends the record when the steady green ends (and flashing starts).
         r["walk_at"] = r["ts"] - r["walk_s"]
         r["request_at"] = None if r["wait_s"] is None else r["walk_at"] - r["wait_s"]
-        r["crossing_id"] = crossing_id
     return rows
 
 
 def get_today(db: Database, crossing_id: str, today: date) -> dict[str, Any]:
     """For the live page: today so far, and the newest crossing."""
     rows = _rows(db, crossing_id, today, today)
-    last = db.query(f"SELECT ts, pedestrian_count, total_s, baseline_total_s, mode "
+    last = db.query(f"SELECT ts, pedestrian_count, total_s, baseline_total_s "
                     f"FROM crossing_events WHERE crossing_id = ? AND {REAL} "
                     "ORDER BY ts DESC LIMIT 1", (crossing_id,))
     return {"people": sum(r["pedestrian_count"] for r in rows), "crossings": len(rows),

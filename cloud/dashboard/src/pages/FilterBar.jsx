@@ -10,7 +10,7 @@ export const rangeOf = (filter) =>
     : datesOf(filter.period, filter.date)
 
 /** The dates every card, chart and row on the page belongs to. */
-export default function FilterBar({ filter, setFilter, children }) {
+export default function FilterBar({ filter, setFilter }) {
   const { period, date } = filter
   const change = (changes) => setFilter({ ...filter, ...changes })
   const next = period !== 'custom' && step(period, date, 1)
@@ -49,7 +49,6 @@ export default function FilterBar({ filter, setFilter, children }) {
           )}
         </div>
       )}
-      {children}
     </div>
   )
 }

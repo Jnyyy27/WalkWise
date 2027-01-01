@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { useSites } from './data.js'
+import { useLive } from './data.js'
 import { clock, today } from './format.js'
 import InsightsPage from './pages/InsightsPage.jsx'
 import LivePage from './pages/LivePage.jsx'
@@ -20,8 +20,7 @@ export default function App() {
   const [page, setPage] = useState(readPage)
   // the filters stay the same when the officer moves between Analytics and Records
   const [filter, setFilter] = useState({ period: 'month', date: today(), start: today(), end: today() })
-  const [site, setSite] = useState('all')
-  const { now, sites, lost } = useSites()
+  const { live, lost } = useLive()
 
   useEffect(() => {
     const changed = () => {
@@ -32,8 +31,8 @@ export default function App() {
     return () => window.removeEventListener('hashchange', changed)
   }, [])
 
-  const problems = lost ? 0 : sites?.filter((s) => s.alerts.length).length
-  const shared = { filter, setFilter, site, setSite, sites }
+  const offline = live && !lost ? Object.values(live.status).filter((s) => s === 'offline').length : 0
+  const shared = { filter, setFilter, live }
   return (
     <div className="shell">
       <aside>
@@ -49,16 +48,14 @@ export default function App() {
             <a key={key} href={`#/${key}`} aria-current={page === key ? 'page' : undefined}>
               <svg viewBox="0 0 24 24" aria-hidden="true">{icon}</svg>
               <span>{name}</span>
-              {key === 'live' && problems > 0 && (
-                <b title={`${problems} crossing${problems > 1 ? 's' : ''} with a problem`}>{problems}</b>
-              )}
+              {key === 'live' && offline > 0 && <b title={`Offline equipment: ${offline}`}>{offline}</b>}
             </a>
           ))}
         </nav>
-        {now && !lost && <time>{clock(now)}<small>Malaysia time</small></time>}
+        {live && !lost && <time>{clock(live.now)}<small>Malaysia time</small></time>}
       </aside>
       <main className="page">
-        {page === 'live' && <LivePage sites={sites} lost={lost} />}
+        {page === 'live' && <LivePage live={live} lost={lost} />}
         {page === 'analytics' && <InsightsPage {...shared} />}
         {page === 'records' && <RecordsPage {...shared} />}
       </main>

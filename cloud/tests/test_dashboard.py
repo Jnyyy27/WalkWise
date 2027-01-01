@@ -1,153 +1,130 @@
 import unittest
-from datetime import date, datetime
+from datetime import date
 
 from app.api import get_live
 from app.database import Database
-from app.history import MALAYSIA, get_history, period_dates
 from app.ingest import MessageHandler
+from app.insights import get_insights, get_records, midnight
 from app.live_state import LiveState
 
 from .samples import DEVICE, SIGNAL, TOPIC, crossing, encode
 
-MIDNIGHT = 1_798_128_000.0                 # 25 Dec 2026, 00:00 in Malaysia
-NOW = MIDNIGHT + 10.5 * 3600               # 10:30
+DAY = date(2026, 12, 25)
+START = midnight(DAY)
 
 
-class DashboardTest(unittest.TestCase):
+class InsightsTest(unittest.TestCase):
     def setUp(self):
-        self.now = NOW
         self.db, self.live = Database(":memory:"), LiveState()
         self.addCleanup(self.db.close)
-        self.handler = MessageHandler(self.db, self.live, clock=lambda: self.now)
+
+    def event(self, ts, speeds=None, **changes):
+        event = crossing(ts=ts, **changes)
+        if speeds:
+            event.update(speeds_mps=speeds, pedestrian_count=len(speeds),
+                         slowest_speed_mps=min(s for s in speeds if s))
+        MessageHandler(self.db, self.live, clock=lambda: ts).handle(TOPIC + "event",
+                                                                    encode(event))
+
+    def insights(self, start=DAY, end=DAY):
+        return get_insights(self.db, "crossing1", start, end)
+
+    def records(self):
+        return get_records(self.db, "crossing1", DAY, DAY)
+
+    def test_dates_are_malaysian_and_both_included(self):
+        for ts in (START - 1, START, START + 86_399, START + 86_400):
+            self.event(ts)
+        self.assertEqual(self.insights()["summary"]["crossings"], 2)
+        days = self.insights(date(2026, 12, 24), date(2026, 12, 26))
+        self.assertEqual([b["crossings"] for b in days["over_time"]], [1, 2, 1])
+        self.assertEqual((self.insights()["bucket"], days["bucket"]), ("hour", "day"))
+
+    def test_speeds_of_everyone(self):
+        self.event(START + 9 * 3600, speeds=[0.8, None, 1.2])
+        self.event(START + 9.5 * 3600, speeds=[1.0], total_s=8.0, baseline_total_s=8.0)
+        result = self.insights()
+        s = result["summary"]
+        self.assertEqual((s["people"], s["speeds"], s["avg_speed_mps"], s["slow_walkers"]),
+                         (4, 3, 1.0, 2))
+        self.assertEqual(result["speeds"], [0, 0, 0, 0, 1, 1, 1, 0, 0, 0])
+        self.assertEqual((s["fixed_too_short"], s["measured"]), (1, 2))
+        self.assertEqual(s["peak_hour"], {"hour": 9, "people": 4})
+
+    def test_people_by_weekday_and_hour(self):
+        friday, monday = START + 9 * 3600, START + (3 * 24 + 17) * 3600
+        for ts in (friday, friday + 60, monday):
+            self.event(ts)
+        weekdays = self.insights(DAY, date(2026, 12, 28))["weekdays"]
+        self.assertEqual((weekdays[4][9], weekdays[0][17], weekdays[5][9]), (4, 2, 0))
+        self.assertIsNone(weekdays[1])              # there is no Tuesday in these dates
+
+    def test_camera_offline_is_not_measured_and_tests_are_left_out(self):
+        self.event(START + 1, total_s=16.0, baseline_total_s=8.0)
+        self.event(START + 2, mode="fallback", pedestrian_count=0, total_s=99.0)
+        self.event(START + 3, mode="simulator")
+        self.event(START + 4, mode="video")
+        s = self.insights()["summary"]
+        self.assertEqual((s["crossings"], s["camera_offline"], s["measured"]), (2, 1, 1))
+        self.assertEqual(s["avg_extra_s"], 8.0)
+        self.assertEqual([r["mode"] for r in self.records()], ["fallback", "camera"])
+
+    def test_empty(self):
+        s = self.insights()["summary"]
+        self.assertEqual((s["crossings"], s["peak_hour"], s["avg_speed_mps"]), (0, None, None))
+        self.assertEqual(self.records(), [])
+
+    def test_times_of_a_record(self):
+        self.event(START + 100, wait_s=6.0)
+        record = self.records()[0]
+        self.assertEqual((record["request_at"], record["walk_at"]), (START + 90, START + 96))
+
+
+class LiveTest(unittest.TestCase):
+    def setUp(self):
+        self.now = START + 3600
+        self.db, self.live = Database(":memory:"), LiveState()
+        self.addCleanup(self.db.close)
 
     def send(self, topic, payload, retained=False):
-        self.handler.handle(TOPIC + topic, payload, retained)
+        MessageHandler(self.db, self.live, clock=lambda: self.now).handle(
+            TOPIC + topic, payload, retained)
 
-    def event(self, ts, **changes):
-        now, self.now = self.now, ts           # received when it happened
-        self.send("event", encode(crossing(ts=ts, **changes)))
-        self.now = now
+    def state(self, live=None):
+        return get_live(self.db, live or self.live, self.now)
 
-    def history(self, period="day", day=date(2026, 12, 25), include_test=False):
-        return get_history(self.db, "crossing1", period, day, include_test, self.now)
+    def test_nothing_is_shown_without_messages(self):
+        state = self.state()
+        self.assertEqual(set(state["status"].values()), {"no_data"})
+        self.assertEqual(set(state["last_seen"].values()), {None})
+        self.assertEqual(state["today"], {"people": 0, "crossings": 0, "last": None})
+        self.assertEqual((state["signal"], state["device"], state["last_event_id"]), (None,) * 3)
 
-    def alerts(self):
-        return {a["kind"]: a for a in get_live(self.db, self.live, self.now)["alerts"]}
-
-    # --- history ---
-
-    def test_day_starts_at_midnight_in_malaysia(self):
-        self.event(MIDNIGHT - 1)
-        self.event(MIDNIGHT)
-        self.event(NOW)
-        day, week = self.history(), self.history("week")
-        self.assertEqual(day["summary"]["crossings"], 2)
-        self.assertEqual([i for i, b in enumerate(day["over_time"]) if b["crossings"]], [0, 10])
-        self.assertEqual([b["crossings"] for b in week["over_time"]], [0, 0, 0, 1, 2, 0, 0])
-
-    def test_period_dates(self):
-        for period, day, expected in (
-                ("day", date(2026, 3, 1), ("2026-03-01", "2026-03-02", "2026-02-22", "2026-02-23")),
-                ("week", date(2027, 1, 3), ("2026-12-28", "2027-01-04", "2026-12-21", "2026-12-28")),
-                ("month", date(2026, 1, 31), ("2026-01-01", "2026-02-01", "2025-12-01", "2026-01-01")),
-                ("month", date(2026, 12, 5), ("2026-12-01", "2027-01-01", "2026-11-01", "2026-12-01")),
-                ("year", date(2026, 7, 1), ("2026-01-01", "2027-01-01", "2025-01-01", "2026-01-01"))):
-            with self.subTest(period=period, day=day):
-                self.assertEqual(tuple(map(str, period_dates(period, day))), expected)
-
-    def test_buckets_of_month_and_year(self):
-        for month, day in ((1, 1), (2, 28), (12, 25)):
-            self.event(datetime(2026, month, day, 9, tzinfo=MALAYSIA).timestamp())
-        year, feb = self.history("year"), self.history("month", date(2026, 2, 3))
-        self.assertEqual([b["crossings"] for b in year["over_time"]], [1, 1] + [0] * 9 + [1])
-        self.assertEqual([b["crossings"] for b in feb["over_time"]], [0] * 27 + [1])
-        self.assertEqual(len(feb["previous_over_time"]), 31)
-
-    def test_unfinished_period_is_compared_with_the_same_part(self):
-        week_ago = NOW - 7 * 86_400                    # 10:30 on the same weekday
-        for ts in (week_ago - 7200, week_ago - 1, week_ago + 1, week_ago + 7200, NOW - 1):
-            self.event(ts)
-        h = self.history()
-        self.assertEqual((h["summary"]["crossings"], h["previous"]["crossings"]), (1, 2))
-        self.assertEqual(sum(b["crossings"] for b in h["previous_over_time"]), 4)
-        self.now = MIDNIGHT + 86_400                   # the day is over: compare all of it
-        self.assertEqual(self.history()["previous"]["crossings"], 4)
-
-    def test_peak_hour_is_an_average_of_the_days_in_use(self):
-        thursday = MIDNIGHT - 86_400
-        self.event(thursday + 8 * 3600, pedestrian_count=9)
-        self.event(thursday + 17 * 3600, pedestrian_count=10)
-        self.event(MIDNIGHT + 8 * 3600, pedestrian_count=3)
-        h = self.history("week")
-        # 08:00 has had two days, 17:00 only one: today's 17:00 is still to come
-        self.assertEqual(h["summary"]["peak_hour"], {"hour": 17, "people_per_day": 10.0})
-        self.assertEqual(h["typical_day"][8]["people_per_day"], 6.0)
-        self.assertEqual((h["weekdays"][3][8], h["weekdays"][4][8]), (9.0, 3.0))
-        self.assertIsNone(h["weekdays"][4][17])        # not yet
-        self.assertIsNone(h["weekdays"][0][8])         # no records on Monday
-
-    def test_test_data_is_hidden_by_default(self):
-        self.event(NOW - 1)
-        self.event(NOW, mode="simulator")
-        self.assertEqual(self.history()["summary"]["crossings"], 1)
-        self.assertEqual(self.history(include_test=True)["summary"]["crossings"], 2)
-
-    def test_averages_leave_out_the_time_without_camera(self):
-        self.event(NOW - 3, total_s=16.0, baseline_total_s=8.0, wait_s=20.0)
-        self.event(NOW - 2, total_s=8.0, baseline_total_s=8.0, wait_s=None)
-        self.event(NOW - 1, mode="fallback", pedestrian_count=0, total_s=9.0, wait_s=4.0)
-        s = self.history()["summary"]
-        self.assertEqual((s["crossings"], s["camera_offline"], s["avg_extra_s"], s["avg_wait_s"],
-                          s["avg_pedestrians"], s["longer_share"]), (3, 1, 4.0, 20.0, 2.0, 0.5))
-
-    def test_averages_leave_out_crossings_with_nobody_counted(self):
-        self.event(NOW - 2, total_s=16.0, baseline_total_s=8.0, wait_s=10.0)
-        # saved before the checks existed: today it would go to rejected_events
-        old = crossing(ts=NOW - 1, pedestrian_count=0, total_s=9.0, baseline_total_s=8.0,
-                       wait_s=30.0)
-        self.db.add_event("crossing1", NOW, {**old, "speeds_mps": "[]"}, "{}")
-        self.event(NOW, mode="fallback", pedestrian_count=0)
-        s = self.history()["summary"]
-        self.assertEqual((s["crossings"], s["nobody_counted"], s["camera_offline"],
-                          s["avg_extra_s"], s["avg_wait_s"], s["longer_share"]),
-                         (3, 1, 1, 8.0, 10.0, 1.0))
-
-    def test_speeds_are_counted_in_steps(self):
-        for i, (speed, measured) in enumerate(((0.7, True), (0.79, True), (1.2, True),
-                                               (3.0, True), (0.9, False))):
-            self.event(NOW - i, slowest_speed_mps=speed, slowest_measured=measured,
-                       total_s=9.0 if speed < 1.2 else 8.0, baseline_total_s=8.33)
-        self.assertEqual([(s["step"], s["crossings"], s["longer"])
-                          for s in self.history()["speeds"]], [(7, 2, 2), (12, 1, 0), (20, 1, 0)])
-
-    def test_empty_history(self):
-        h = self.history()
-        self.assertEqual((h["events"], h["speeds"], h["summary"]["avg_extra_s"],
-                          h["summary"]["peak_hour"], len(h["over_time"])), ([], [], None, None, 24))
-
-    # --- alerts ---
-
-    def test_nothing_ever_connected(self):
-        self.assertEqual({k: a["since"] for k, a in self.alerts().items()},
-                         {"controller_offline": None, "device_offline": None})
-
-    def test_no_alerts_when_everything_works(self):
+    def test_online_and_today(self):
         self.send("signal", encode(SIGNAL))
-        self.send("device/status", encode(DEVICE))
-        self.assertEqual(self.alerts(), {})
+        self.send("event", encode(crossing(ts=self.now)))
+        state = self.state()
+        self.assertEqual(state["status"],
+                         {"controller": "online", "camera": "online", "device": "no_data"})
+        self.assertEqual(state["last_seen"],
+                         {"controller": self.now, "camera": self.now, "device": None})
+        self.assertEqual((state["today"]["crossings"], state["today"]["people"]), (1, 2))
 
-    def test_offline_since_last_message(self):
+    def test_offline_and_last_seen(self):
+        self.send("device/status", encode(DEVICE))
         self.send("signal", encode(SIGNAL))
-        self.send("device/status", encode(DEVICE))
-        self.now += 60
-        self.assertEqual({a["since"] for a in self.alerts().values()}, {NOW})
-
-    def test_offline_time_survives_a_restart(self):
-        self.send("device/status", b'{"online": false}')
-        self.live = LiveState()
-        self.now += 60
-        self.assertEqual(self.alerts()["device_offline"]["since"], NOW)
-
-    def test_camera_fallback(self):
         self.send("signal", encode(SIGNAL, mode="fallback"))
-        self.assertIn("camera_fallback", self.alerts())
+        self.assertEqual(self.state()["status"],
+                         {"controller": "online", "camera": "offline", "device": "online"})
+        # silence: everything times out, and a restart does not lose the times
+        heard, self.now = self.now, self.now + 60
+        for live in (self.live, LiveState()):
+            state = self.state(live)
+            self.assertEqual(set(state["status"].values()), {"offline"})
+            self.assertEqual(set(state["last_seen"].values()), {heard})
+
+    def test_offline_message_alone_means_offline(self):
+        self.send("device/status", encode({"online": False}), retained=True)
+        state = self.state()
+        self.assertEqual((state["status"]["device"], state["last_seen"]["device"]),
+                         ("offline", None))
